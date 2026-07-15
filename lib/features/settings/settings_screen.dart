@@ -1,0 +1,418 @@
+import 'package:flutter/material.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:go_router/go_router.dart';
+import '../../app/theme.dart';
+import '../../core/widgets/index.dart';
+
+/// Settings screen with profile edit, preferences, and account options.
+class SettingsScreen extends StatefulWidget {
+  const SettingsScreen({Key? key}) : super(key: key);
+
+  @override
+  State<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends State<SettingsScreen> {
+  bool _soundEnabled = true;
+  bool _musicEnabled = true;
+  bool _vibrationEnabled = true;
+  bool _notificationsEnabled = true;
+  String _selectedLanguage = 'english';
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: AppColors.bgPrimary,
+      body: Stack(
+        children: [
+          // Nebula background
+          Positioned.fill(
+            child: _buildNebulaBackground(),
+          ),
+          // Main content
+          SafeArea(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(24, 24, 24, 100),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // Header
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      GlassIconButton(
+                        icon: LucideIcons.arrowLeft,
+                        size: 40,
+                        onPressed: () {
+                          context.pop();
+                        },
+                      ),
+                      Text(
+                        'SETTINGS',
+                        style: Theme.of(context).textTheme.headlineSmall,
+                      ),
+                      const SizedBox(width: 40),
+                    ],
+                  ),
+                  const SizedBox(height: 32),
+                  // Profile section
+                  _buildSectionTitle(context, 'Profile'),
+                  const SizedBox(height: 16),
+                  GlassCard(
+                    child: Row(
+                      children: [
+                        Stack(
+                          alignment: Alignment.bottomRight,
+                          children: [
+                            Avatar(
+                              size: AppSizes.avatarLarge,
+                              isOnline: true,
+                              showGradientRing: true,
+                            ),
+                            Container(
+                              width: 32,
+                              height: 32,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                gradient: AppGradients.primaryGradient,
+                                boxShadow: AppShadows.neonGlow,
+                              ),
+                              child: Icon(
+                                LucideIcons.camera,
+                                color: AppColors.textPrimary,
+                                size: 16,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(width: 16),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Florian',
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .titleMedium
+                                    ?.copyWith(
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                              ),
+                              const SizedBox(height: 8),
+                              SizedBox(
+                                height: 32,
+                                child: PrimaryButton(
+                                  text: 'EDIT',
+                                  onPressed: () {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(content: Text('Edit profile — coming soon')),
+                                    );
+                                  },
+                                  height: 32,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 32),
+                  // Audio section
+                  _buildSectionTitle(context, 'Audio & Haptics'),
+                  const SizedBox(height: 16),
+                  _buildToggleSetting(
+                    context,
+                    'Sound Effects',
+                    _soundEnabled,
+                    (value) => setState(() => _soundEnabled = value),
+                  ),
+                  const SizedBox(height: 12),
+                  _buildToggleSetting(
+                    context,
+                    'Music',
+                    _musicEnabled,
+                    (value) => setState(() => _musicEnabled = value),
+                  ),
+                  const SizedBox(height: 12),
+                  _buildToggleSetting(
+                    context,
+                    'Vibration',
+                    _vibrationEnabled,
+                    (value) => setState(() => _vibrationEnabled = value),
+                  ),
+                  const SizedBox(height: 32),
+                  // Notifications section
+                  _buildSectionTitle(context, 'Notifications'),
+                  const SizedBox(height: 16),
+                  _buildToggleSetting(
+                    context,
+                    'Enable Notifications',
+                    _notificationsEnabled,
+                    (value) => setState(() => _notificationsEnabled = value),
+                  ),
+                  const SizedBox(height: 32),
+                  // Language section
+                  _buildSectionTitle(context, 'Preferences'),
+                  const SizedBox(height: 16),
+                  GlassCard(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Language',
+                          style: Theme.of(context)
+                              .textTheme
+                              .bodySmall
+                              ?.copyWith(
+                                color: AppColors.textSecondary,
+                              ),
+                        ),
+                        const SizedBox(height: 12),
+                        DropdownButtonHideUnderline(
+                          child: DropdownButton<String>(
+                            value: _selectedLanguage,
+                            isExpanded: true,
+                            dropdownColor: AppColors.bgSecondary,
+                            style: Theme.of(context)
+                                .textTheme
+                                .bodyMedium
+                                ?.copyWith(
+                                  color: AppColors.textPrimary,
+                                ),
+                            items: const [
+                              DropdownMenuItem(
+                                value: 'english',
+                                child: Text('English'),
+                              ),
+                              DropdownMenuItem(
+                                value: 'spanish',
+                                child: Text('Español'),
+                              ),
+                              DropdownMenuItem(
+                                value: 'french',
+                                child: Text('Français'),
+                              ),
+                              DropdownMenuItem(
+                                value: 'german',
+                                child: Text('Deutsch'),
+                              ),
+                            ],
+                            onChanged: (value) {
+                              if (value != null) {
+                                setState(() => _selectedLanguage = value);
+                              }
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 32),
+                  // Account section
+                  _buildSectionTitle(context, 'Account'),
+                  const SizedBox(height: 16),
+                  GlassCard(
+                    onTap: () {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('Privacy & Security — coming soon')),
+                      );
+                    },
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          'Privacy & Security',
+                          style: Theme.of(context).textTheme.bodyMedium,
+                        ),
+                        Icon(
+                          LucideIcons.chevronRight,
+                          color: AppColors.textSecondary,
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  GlassCard(
+                    onTap: () {
+                      showDialog(
+                        context: context,
+                        builder: (ctx) => AlertDialog(
+                          backgroundColor: AppColors.bgSecondary,
+                          title: Text('Logout', style: Theme.of(context).textTheme.titleMedium),
+                          content: Text('Are you sure you want to logout?',
+                              style: Theme.of(context).textTheme.bodyMedium),
+                          actions: [
+                            TextButton(
+                              onPressed: () => Navigator.pop(ctx),
+                              child: const Text('Cancel'),
+                            ),
+                            TextButton(
+                              onPressed: () {
+                                Navigator.pop(ctx);
+                                context.go('/auth');
+                              },
+                              child: Text('Logout',
+                                  style: TextStyle(color: AppColors.dangerStart)),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                    child: Center(
+                      child: Text(
+                        'LOGOUT',
+                        style: Theme.of(context)
+                            .textTheme
+                            .labelLarge
+                            ?.copyWith(
+                              color: AppColors.dangerStart,
+                            ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 32),
+                  // App info
+                  Center(
+                    child: Column(
+                      children: [
+                        Text(
+                          'LIAR v1.0.0',
+                          style: Theme.of(context)
+                              .textTheme
+                              .bodySmall
+                              ?.copyWith(
+                                color: AppColors.textSecondary,
+                              ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          'The Game of Bluff',
+                          style: Theme.of(context)
+                              .textTheme
+                              .bodySmall
+                              ?.copyWith(
+                                color: AppColors.textSecondary.withOpacity(0.5),
+                              ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSectionTitle(BuildContext context, String title) {
+    return Text(
+      title,
+      style: Theme.of(context).textTheme.titleMedium?.copyWith(
+            fontWeight: FontWeight.w700,
+            letterSpacing: 1,
+          ),
+    );
+  }
+
+  Widget _buildToggleSetting(
+    BuildContext context,
+    String label,
+    bool value,
+    ValueChanged<bool> onChanged,
+  ) {
+    return GlassCard(
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(
+            label,
+            style: Theme.of(context).textTheme.bodyMedium,
+          ),
+          _buildCustomToggle(value, onChanged),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCustomToggle(bool value, ValueChanged<bool> onChanged) {
+    return GestureDetector(
+      onTap: () => onChanged(!value),
+      child: Container(
+        width: 48,
+        height: 28,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(14),
+          color: value ? AppColors.accentEnd : AppColors.surface,
+          border: Border.all(
+            color: value
+                ? AppColors.accentEnd
+                : AppColors.textSecondary.withOpacity(0.3),
+          ),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(2),
+          child: AnimatedAlign(
+            alignment: value ? Alignment.centerRight : Alignment.centerLeft,
+            duration: const Duration(milliseconds: 200),
+            child: Container(
+              width: 24,
+              height: 24,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: AppColors.textPrimary,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildNebulaBackground() {
+    return Container(
+      color: AppColors.bgPrimary,
+      child: Stack(
+        children: [
+          Positioned(
+            top: 100,
+            right: -50,
+            child: Container(
+              width: 300,
+              height: 300,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: RadialGradient(
+                  colors: [
+                    AppColors.accentStart.withOpacity(0.08),
+                    AppColors.accentStart.withOpacity(0.0),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          Positioned(
+            bottom: 200,
+            left: -100,
+            child: Container(
+              width: 400,
+              height: 400,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: RadialGradient(
+                  colors: [
+                    AppColors.accentEnd.withOpacity(0.06),
+                    AppColors.accentEnd.withOpacity(0.0),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

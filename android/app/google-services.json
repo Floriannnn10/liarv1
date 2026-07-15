@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "987343293943",
+    "project_id": "liarv1-bb0c3",
+    "storage_bucket": "liarv1-bb0c3.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:987343293943:android:10a2463678be5acc29f2f2",
+        "android_client_info": {
+          "package_name": "com.example.liar_v1"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCmrv-rOKYKH26U6fmkfxHCM7ScJzj4PXc"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
