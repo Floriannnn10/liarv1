@@ -52,9 +52,14 @@ class GameCard {
   String get id => '${rank.display}${suit.symbol}';
 
   /// Encode to Firestore-safe string.
-  String toCode() => '${rank.index2}${suit.index}';
+  String toCode() => '${rank.index2.toString().padLeft(2, '0')}${suit.index}';
 
   static GameCard fromCode(String code) {
+    if (code.length >= 3) {
+      final rankIdx = int.parse(code.substring(0, 2));
+      final suitIdx = int.parse(code[2]);
+      return GameCard(CardRank.values[rankIdx], CardSuit.values[suitIdx]);
+    }
     final rankIdx = int.parse(code[0]);
     final suitIdx = int.parse(code[1]);
     return GameCard(CardRank.values[rankIdx], CardSuit.values[suitIdx]);
@@ -78,12 +83,14 @@ class GamePlayer {
   final String username;
   final int cardCount;
   final bool isReady;
+  final String avatarUrl;
 
   const GamePlayer({
     required this.uid,
     required this.username,
     required this.cardCount,
     required this.isReady,
+    this.avatarUrl = '',
   });
 
   factory GamePlayer.fromMap(Map<String, dynamic> map) => GamePlayer(
@@ -91,6 +98,7 @@ class GamePlayer {
         username: map['username'] as String,
         cardCount: (map['cardCount'] as num?)?.toInt() ?? 0,
         isReady: map['isReady'] as bool? ?? false,
+        avatarUrl: map['avatarUrl'] as String? ?? '',
       );
 
   Map<String, dynamic> toMap() => {
@@ -98,6 +106,7 @@ class GamePlayer {
         'username': username,
         'cardCount': cardCount,
         'isReady': isReady,
+        'avatarUrl': avatarUrl,
       };
 }
 

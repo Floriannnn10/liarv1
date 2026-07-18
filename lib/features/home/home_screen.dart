@@ -3,9 +3,11 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:go_router/go_router.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../app/theme.dart';
 import '../../core/widgets/index.dart';
 import '../../services/auth_service.dart';
+import '../../services/audio_service.dart';
 
 /// Home screen — matches the LIAR mockup with centered logo, player card,
 /// gradient menu buttons, and a labeled bottom nav.
@@ -24,6 +26,7 @@ class _HomeScreenState extends State<HomeScreen>
   @override
   void initState() {
     super.initState();
+    AudioService().playLobby();
     _bgController = AnimationController(
       duration: const Duration(seconds: 8),
       vsync: this,
@@ -47,174 +50,181 @@ class _HomeScreenState extends State<HomeScreen>
 
           // Main scrollable content
           SafeArea(
-            child: Column(
-              children: [
-                // Top bar: Unified Header (Avatar on left, centered logo, settings on right)
-                Container(
-                  height: 96,
-                  margin: const EdgeInsets.fromLTRB(20, 12, 20, 12),
-                  child: Stack(
-                    alignment: Alignment.center,
-                    children: [
-                      // Force Stack to occupy full width to prevent overlapping
-                      const SizedBox(width: double.infinity),
-                      
-                      // Left: Avatar button (Lucide user circle icon for guests)
-                      Positioned(
-                        left: 0,
-                        child: GestureDetector(
-                          onTap: () => context.go('/auth'),
-                          child: Container(
-                            width: 44,
-                            height: 44,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              gradient: AppGradients.primaryGradient,
-                              boxShadow: [
-                                BoxShadow(
-                                  color: AppColors.accentEnd.withOpacity(0.4),
-                                  blurRadius: 10,
+            child: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+              stream: AuthService().getUserProfileStream() ?? const Stream.empty(),
+              builder: (context, snapshot) {
+                final userDoc = snapshot.data?.data();
+                final username = userDoc?['username'] ?? (AuthService().isGuest ? 'Guest' : 'Player');
+                final level = userDoc?['level'] ?? 1;
+                final xp = (userDoc?['xp'] ?? 0) as int;
+                final maxXp = (userDoc?['maxXp'] ?? 100) as int;
+                final coins = userDoc?['coins'] ?? 500;
+                final gems = userDoc?['gems'] ?? 10;
+                final xpProgress = maxXp > 0 ? (xp / maxXp).clamp(0.0, 1.0) : 0.0;
+
+                final firstLetter = username.isNotEmpty ? username[0].toUpperCase() : 'P';
+
+                return Column(
+                  children: [
+                    // Top bar: Unified Header (Avatar on left, centered logo, settings on right)
+                    Container(
+                      height: 96,
+                      margin: const EdgeInsets.fromLTRB(20, 12, 20, 12),
+                      child: Stack(
+                        alignment: Alignment.center,
+                        children: [
+                          // Force Stack to occupy full width to prevent overlapping
+                          const SizedBox(width: double.infinity),
+                          
+                          // Left: Avatar button
+                          Positioned(
+                            left: 0,
+                            child: GestureDetector(
+                              onTap: () => context.go('/profile'),
+                              child: Container(
+                                width: 44,
+                                height: 44,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  gradient: AppGradients.primaryGradient,
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: AppColors.accentEnd.withOpacity(0.4),
+                                      blurRadius: 10,
+                                    ),
+                                  ],
                                 ),
-                              ],
-                            ),
-                            child: Center(
-                              child: AuthService().isGuest
-                                  ? const Icon(
-                                      LucideIcons.userCircle,
-                                      color: Colors.white,
-                                      size: 22,
-                                    )
-                                  : Text(
-                                      AuthService().currentUser?.displayName?.isNotEmpty == true
-                                          ? AuthService().currentUser!.displayName![0].toUpperCase()
-                                          : 'U',
-                                      style: const TextStyle(
+                                child: Center(
+                                  child: AuthService().isGuest
+                                      ? const Icon(
+                                          LucideIcons.userCircle,
                                           color: Colors.white,
-                                          fontWeight: FontWeight.w800,
-                                          fontSize: 18),
-                                    ),
-                            ),
-                          ),
-                        ),
-                      ),
-                      
-                      // Center: Centered Logo + Title + Subtitle stacked in a Column
-                      Padding(
-                        padding: const EdgeInsets.only(top: 16),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            ShaderMask(
-                              shaderCallback: (bounds) =>
-                                  AppGradients.primaryGradient.createShader(bounds),
-                              child: const Icon(
-                                LucideIcons.spade,
-                                color: Colors.white,
-                                size: 24,
+                                          size: 22,
+                                        )
+                                      : Text(
+                                          firstLetter,
+                                          style: const TextStyle(
+                                              color: Colors.white,
+                                              fontWeight: FontWeight.w800,
+                                              fontSize: 18),
+                                        ),
+                                ),
                               ),
                             ),
-                            const SizedBox(height: 4),
-                            ShaderMask(
-                              shaderCallback: (bounds) => const LinearGradient(
-                                colors: [Colors.white, Color(0xFFE0D7FF)],
-                                begin: Alignment.topCenter,
-                                end: Alignment.bottomCenter,
-                              ).createShader(bounds),
-                              child: Text(
-                                'LIAR',
-                                style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                                      fontWeight: FontWeight.w900,
-                                      letterSpacing: 4,
-                                      color: Colors.white,
-                                    ),
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              'The Game of Bluff',
-                              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                                    color: AppColors.textSecondary,
-                                    fontSize: 11,
-                                    letterSpacing: 0.5,
-                                  ),
-                            ),
-                          ],
-                        ),
-                      ),
-
-                      // Right: Settings Button
-                      Positioned(
-                        right: 0,
-                        child: GlassIconButton(
-                          icon: LucideIcons.settings,
-                          size: 40,
-                          onPressed: () => context.go('/settings'),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-
-                // Scrollable body centered vertically
-                Expanded(
-                  child: LayoutBuilder(
-                    builder: (context, constraints) {
-                      return SingleChildScrollView(
-                        padding: const EdgeInsets.fromLTRB(20, 0, 20, 110),
-                        child: ConstrainedBox(
-                          constraints: BoxConstraints(
-                            minHeight: constraints.maxHeight - 110,
                           ),
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
+                          
+                          // Center: Centered Logo + Title + Subtitle stacked in a Column
+                          Column(
+                            mainAxisSize: MainAxisSize.min,
                             children: [
-                              // Player info card
-                              _buildPlayerCard(),
-                              const SizedBox(height: 20),
-
-                              // Menu buttons
-                              _buildMenuButton(
-                                icon: LucideIcons.globe,
-                                title: 'PLAY ONLINE',
-                                subtitle: 'Play with players around the world',
-                                isActive: true,
-                                onTap: () => context.go('/matchmaking'),
+                              ShaderMask(
+                                shaderCallback: (bounds) =>
+                                    AppGradients.primaryGradient.createShader(bounds),
+                                child: const Icon(
+                                  LucideIcons.spade,
+                                  color: Colors.white,
+                                  size: 26,
+                                ),
                               ),
                               const SizedBox(height: 12),
-                              _buildMenuButton(
-                                icon: LucideIcons.users,
-                                title: 'PLAY WITH FRIENDS',
-                                subtitle: 'Create room and invite your friends',
-                                onTap: () => context.go('/room'),
+                              ShaderMask(
+                                shaderCallback: (bounds) => const LinearGradient(
+                                  colors: [Colors.white, Color(0xFFE0D7FF)],
+                                  begin: Alignment.topCenter,
+                                  end: Alignment.bottomCenter,
+                                ).createShader(bounds),
+                                child: Text(
+                                  'LIAR',
+                                  style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                                        fontWeight: FontWeight.w900,
+                                        letterSpacing: 4,
+                                        color: Colors.white,
+                                      ),
+                                ),
                               ),
-                              const SizedBox(height: 12),
-                              _buildMenuButton(
-                                icon: LucideIcons.cpu,
-                                title: 'PLAY WITH AI',
-                                subtitle: 'Practice and improve your skills',
-                                onTap: () => context.go('/gameplay'),
-                              ),
-                              const SizedBox(height: 12),
-                              _buildMenuButton(
-                                icon: LucideIcons.gift,
-                                title: 'DAILY REWARD',
-                                subtitle: 'Claim your daily reward',
-                                onTap: () {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    const SnackBar(
-                                      content: Text('Daily reward — coming soon!'),
+                              const SizedBox(height: 2),
+                              Text(
+                                'The Game of Bluff',
+                                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                                      color: AppColors.textSecondary,
+                                      fontSize: 11,
+                                      letterSpacing: 0.5,
                                     ),
-                                  );
-                                },
                               ),
                             ],
                           ),
-                        ),
-                      );
-                    }
-                  ),
-                ),
-              ],
+
+                          // Right: Settings Button
+                          Positioned(
+                            right: 0,
+                            child: GlassIconButton(
+                              icon: LucideIcons.settings,
+                              size: 40,
+                              onPressed: () => context.go('/settings'),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+
+                    // Scrollable body centered vertically
+                    Expanded(
+                      child: LayoutBuilder(
+                        builder: (context, constraints) {
+                          return SingleChildScrollView(
+                            padding: const EdgeInsets.fromLTRB(20, 0, 20, 110),
+                            child: ConstrainedBox(
+                              constraints: BoxConstraints(
+                                minHeight: constraints.maxHeight - 110,
+                              ),
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  // Player info card
+                                  _buildPlayerCard(
+                                    username: username,
+                                    level: level,
+                                    xpProgress: xpProgress,
+                                    coins: coins,
+                                    gems: gems,
+                                    firstLetter: firstLetter,
+                                  ),
+                                  const SizedBox(height: 20),
+
+                                  // Menu buttons
+                                  _buildMenuButton(
+                                    icon: LucideIcons.globe,
+                                    title: 'PLAY ONLINE',
+                                    subtitle: 'Play with players around the world',
+                                    isActive: true,
+                                    onTap: () => context.go('/matchmaking'),
+                                  ),
+                                  const SizedBox(height: 14),
+                                  _buildMenuButton(
+                                    icon: LucideIcons.swords,
+                                    title: 'PLAY WITH FRIENDS',
+                                    subtitle: 'Create a private room & challenge friends',
+                                    isActive: true,
+                                    onTap: () => context.go('/room'),
+                                  ),
+                                  const SizedBox(height: 14),
+                                  _buildMenuButton(
+                                    icon: LucideIcons.bot,
+                                    title: 'PLAY VS COMPUTER',
+                                    subtitle: 'Train your bluffing skills against the computer',
+                                    isActive: true,
+                                    onTap: () => context.go('/gameplay'),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        }
+                      ),
+                    ),
+                  ],
+                );
+              }
             ),
           ),
 
@@ -229,7 +239,14 @@ class _HomeScreenState extends State<HomeScreen>
 
   // ─── Player info card ───────────────────────────────────────────────────────
 
-  Widget _buildPlayerCard() {
+  Widget _buildPlayerCard({
+    required String username,
+    required int level,
+    required double xpProgress,
+    required int coins,
+    required int gems,
+    required String firstLetter,
+  }) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       decoration: BoxDecoration(
@@ -255,15 +272,12 @@ class _HomeScreenState extends State<HomeScreen>
             ),
             child: Center(
               child: Text(
-                AuthService().isGuest
-                    ? '?'
-                    : (AuthService().currentUser?.displayName?.isNotEmpty == true
-                        ? AuthService().currentUser!.displayName![0].toUpperCase()
-                        : 'U'),
+                firstLetter,
                 style: const TextStyle(
                     color: Colors.white,
                     fontWeight: FontWeight.w800,
-                    fontSize: 20)),
+                    fontSize: 20),
+              ),
             ),
           ),
           const SizedBox(width: 12),
@@ -274,16 +288,14 @@ class _HomeScreenState extends State<HomeScreen>
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  AuthService().isGuest
-                      ? 'Guest'
-                      : (AuthService().currentUser?.displayName ?? 'Player'),
+                  username,
                   style: Theme.of(context).textTheme.titleMedium?.copyWith(
                         fontWeight: FontWeight.w700,
                       ),
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  AuthService().isGuest ? 'Register to save progress' : 'Level 1',
+                  AuthService().isGuest ? 'Register to save progress' : 'Level $level',
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(
                         color: AuthService().isGuest
                             ? AppColors.accentHighlight
@@ -296,7 +308,7 @@ class _HomeScreenState extends State<HomeScreen>
                   ClipRRect(
                     borderRadius: BorderRadius.circular(4),
                     child: LinearProgressIndicator(
-                      value: 0.0,
+                      value: xpProgress,
                       minHeight: 4,
                       backgroundColor: AppColors.progressTrack,
                       valueColor: AlwaysStoppedAnimation<Color>(
@@ -315,12 +327,12 @@ class _HomeScreenState extends State<HomeScreen>
               _buildCurrency(
                   icon: LucideIcons.coins,
                   color: AppColors.gold,
-                  value: '2,450'),
+                  value: coins.toString()),
               const SizedBox(height: 6),
               _buildCurrency(
                   icon: LucideIcons.gem,
                   color: const Color(0xFF60A5FA),
-                  value: '120'),
+                  value: gems.toString()),
             ],
           ),
         ],

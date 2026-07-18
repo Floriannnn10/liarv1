@@ -1,8 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:go_router/go_router.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../app/theme.dart';
 import '../../core/widgets/index.dart';
+import '../../services/audio_service.dart';
+import '../../services/auth_service.dart';
+import '../../core/widgets/edit_profile_dialog.dart';
 
 /// Settings screen with profile edit, preferences, and account options.
 class SettingsScreen extends StatefulWidget {
@@ -14,10 +18,17 @@ class SettingsScreen extends StatefulWidget {
 
 class _SettingsScreenState extends State<SettingsScreen> {
   bool _soundEnabled = true;
-  bool _musicEnabled = true;
+  late bool _musicEnabled;
   bool _vibrationEnabled = true;
   bool _notificationsEnabled = true;
   String _selectedLanguage = 'english';
+
+  @override
+  void initState() {
+    super.initState();
+    AudioService().playLobby();
+    _musicEnabled = AudioService().isMusicEnabled;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -32,7 +43,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           // Main content
           SafeArea(
             child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(24, 24, 24, 100),
+              padding: const EdgeInsets.fromLTRB(24, 24, 24, 24),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -44,7 +55,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         icon: LucideIcons.arrowLeft,
                         size: 40,
                         onPressed: () {
-                          context.pop();
+                          if (context.canPop()) {
+                            context.pop();
+                          } else {
+                            context.go('/home');
+                          }
                         },
                       ),
                       Text(
@@ -58,65 +73,79 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   // Profile section
                   _buildSectionTitle(context, 'Profile'),
                   const SizedBox(height: 16),
-                  GlassCard(
-                    child: Row(
-                      children: [
-                        Stack(
-                          alignment: Alignment.bottomRight,
+                  StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+                    stream: AuthService().getUserProfileStream() ?? const Stream.empty(),
+                    builder: (context, snapshot) {
+                      final userDoc = snapshot.data?.data();
+                      final username = userDoc?['username'] ?? (AuthService().isGuest ? 'Guest' : 'Player');
+                      final avatarUrl = userDoc?['avatarUrl'] ?? '';
+                      final firstLetter = username.isNotEmpty ? username[0].toUpperCase() : 'P';
+
+                      return GlassCard(
+                        child: Row(
                           children: [
-                            Avatar(
-                              size: AppSizes.avatarLarge,
-                              isOnline: true,
-                              showGradientRing: true,
+                            Stack(
+                              alignment: Alignment.bottomRight,
+                              children: [
+                                Avatar(
+                                  size: AppSizes.avatarLarge,
+                                  isOnline: true,
+                                  showGradientRing: true,
+                                  imagePath: null,
+                                  initials: avatarUrl.isNotEmpty ? avatarUrl : firstLetter,
+                                ),
+                                Container(
+                                  width: 32,
+                                  height: 32,
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    gradient: AppGradients.primaryGradient,
+                                    boxShadow: AppShadows.neonGlow,
+                                  ),
+                                  child: Icon(
+                                    LucideIcons.camera,
+                                    color: AppColors.textPrimary,
+                                    size: 16,
+                                  ),
+                                ),
+                              ],
                             ),
-                            Container(
-                              width: 32,
-                              height: 32,
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                gradient: AppGradients.primaryGradient,
-                                boxShadow: AppShadows.neonGlow,
-                              ),
-                              child: Icon(
-                                LucideIcons.camera,
-                                color: AppColors.textPrimary,
-                                size: 16,
+                            const SizedBox(width: 16),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    username,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .titleMedium
+                                        ?.copyWith(
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                  ),
+                                  const SizedBox(height: 8),
+                                  SizedBox(
+                                    height: 32,
+                                    child: PrimaryButton(
+                                      text: 'EDIT',
+                                      onPressed: () {
+                                        showEditProfileDialog(
+                                          context: context,
+                                          currentUsername: username,
+                                          currentAvatar: avatarUrl.isNotEmpty ? avatarUrl : '🥷',
+                                        );
+                                      },
+                                      height: 32,
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
                           ],
                         ),
-                        const SizedBox(width: 16),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Florian',
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .titleMedium
-                                    ?.copyWith(
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                              ),
-                              const SizedBox(height: 8),
-                              SizedBox(
-                                height: 32,
-                                child: PrimaryButton(
-                                  text: 'EDIT',
-                                  onPressed: () {
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      const SnackBar(content: Text('Edit profile — coming soon')),
-                                    );
-                                  },
-                                  height: 32,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
+                      );
+                    }
                   ),
                   const SizedBox(height: 32),
                   // Audio section
@@ -133,7 +162,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     context,
                     'Music',
                     _musicEnabled,
-                    (value) => setState(() => _musicEnabled = value),
+                    (value) {
+                      setState(() => _musicEnabled = value);
+                      AudioService().setMusicEnabled(value);
+                    },
                   ),
                   const SizedBox(height: 12),
                   _buildToggleSetting(
@@ -249,9 +281,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               child: const Text('Cancel'),
                             ),
                             TextButton(
-                              onPressed: () {
+                              onPressed: () async {
                                 Navigator.pop(ctx);
-                                context.go('/auth');
+                                await AuthService().logout();
+                                if (context.mounted) {
+                                  context.go('/auth');
+                                }
                               },
                               child: Text('Logout',
                                   style: TextStyle(color: AppColors.dangerStart)),
@@ -272,7 +307,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       ),
                     ),
                   ),
-                  const SizedBox(height: 32),
+                  const SizedBox(height: 16),
                   // App info
                   Center(
                     child: Column(

@@ -3,6 +3,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:go_router/go_router.dart';
 import '../../app/theme.dart';
 import '../../core/widgets/index.dart';
+import '../../services/audio_service.dart';
 
 /// Friends screen with search, online/all/requests tabs, and messaging.
 class FriendsScreen extends StatefulWidget {
@@ -21,6 +22,7 @@ class _FriendsScreenState extends State<FriendsScreen>
   @override
   void initState() {
     super.initState();
+    AudioService().playLobby();
     _tabController = TabController(length: 3, vsync: this);
   }
 
@@ -82,26 +84,12 @@ class _FriendsScreenState extends State<FriendsScreen>
                   ),
                 ),
                 const SizedBox(height: 16),
-                // Tab bar
+                // Custom sliding Segmented Tab bar
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 24),
-                  child: GlassCard(
-                    padding: EdgeInsets.zero,
-                    child: TabBar(
-                      controller: _tabController,
-                      labelColor: AppColors.textPrimary,
-                      unselectedLabelColor: AppColors.textSecondary,
-                      indicator: BoxDecoration(
-                        gradient: AppGradients.primaryGradient,
-                        borderRadius: BorderRadius.circular(16),
-                      ),
-                      labelPadding: const EdgeInsets.all(12),
-                      tabs: const [
-                        Text('ONLINE'),
-                        Text('ALL'),
-                        Text('REQUESTS'),
-                      ],
-                    ),
+                  child: _FriendsSegmentedTab(
+                    controller: _tabController,
+                    labels: const ['ONLINE', 'ALL', 'REQUESTS'],
                   ),
                 ),
                 const SizedBox(height: 24),
@@ -318,6 +306,115 @@ class _FriendsScreenState extends State<FriendsScreen>
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Clean pill-shaped segmented tab control with animated sliding indicator for Friends Screen.
+class _FriendsSegmentedTab extends StatefulWidget {
+  final TabController controller;
+  final List<String> labels;
+
+  const _FriendsSegmentedTab({
+    required this.controller,
+    required this.labels,
+  });
+
+  @override
+  State<_FriendsSegmentedTab> createState() => _FriendsSegmentedTabState();
+}
+
+class _FriendsSegmentedTabState extends State<_FriendsSegmentedTab> {
+  @override
+  void initState() {
+    super.initState();
+    widget.controller.addListener(_onTabChange);
+  }
+
+  void _onTabChange() => setState(() {});
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_onTabChange);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final selectedIndex = widget.controller.index;
+    return Container(
+      height: 52,
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: AppColors.glassBorder,
+          width: 1,
+        ),
+      ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final tabWidth = (constraints.maxWidth - 8) / widget.labels.length;
+          return Stack(
+            children: [
+              // Sliding pill indicator
+              AnimatedPositioned(
+                duration: const Duration(milliseconds: 220),
+                curve: Curves.easeInOut,
+                left: selectedIndex * tabWidth,
+                top: 0,
+                bottom: 0,
+                width: tabWidth,
+                child: Container(
+                  decoration: BoxDecoration(
+                    gradient: AppGradients.primaryGradient,
+                    borderRadius: BorderRadius.circular(10),
+                    boxShadow: [
+                      BoxShadow(
+                        color: AppColors.accentStart.withOpacity(0.35),
+                        blurRadius: 10,
+                        spreadRadius: 0,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              // Tab labels
+              Row(
+                children: List.generate(
+                  widget.labels.length,
+                  (i) => Expanded(
+                    child: GestureDetector(
+                      onTap: () => widget.controller.animateTo(i),
+                      behavior: HitTestBehavior.opaque,
+                      child: Center(
+                        child: AnimatedDefaultTextStyle(
+                          duration: const Duration(milliseconds: 220),
+                          style: Theme.of(context)
+                                  .textTheme
+                                  .labelLarge
+                                  ?.copyWith(
+                                    color: i == selectedIndex
+                                        ? AppColors.textPrimary
+                                        : AppColors.textSecondary,
+                                    fontWeight: i == selectedIndex
+                                        ? FontWeight.w700
+                                        : FontWeight.w500,
+                                    letterSpacing: 1.0,
+                                  ) ??
+                              const TextStyle(),
+                          child: Text(widget.labels[i]),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
       ),
     );
   }

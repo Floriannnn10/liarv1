@@ -2,9 +2,7 @@ import 'package:flutter/material.dart';
 import '../../app/theme.dart';
 import '../../models/game_models.dart';
 
-// CardSuit and CardRank are defined in models/game_models.dart
-
-/// Realistic playing card widget with rank, suit, and optional dark neon variants.
+/// Realistic playing card widget with rank, suit, and double corner indicators.
 class PlayingCard extends StatelessWidget {
   final CardRank rank;
   final CardSuit suit;
@@ -31,72 +29,53 @@ class PlayingCard extends StatelessWidget {
 
   String get suitSymbol => suit.symbol;
 
-  Color get suitColor => suit.isRed ? AppColors.cardInkRed : AppColors.cardInkBlack;
+  Color get suitColor => suit.isRed ? const Color(0xFFEF4444) : const Color(0xFF1E293B);
 
   @override
   Widget build(BuildContext context) {
     return GestureDetector(
       onTap: onTap,
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
+        duration: const Duration(milliseconds: 150),
         width: width,
         height: height,
-        transform: isSelected
-            ? Matrix4.translationValues(0, -8, 0)
-            : Matrix4.identity(),
         decoration: BoxDecoration(
-          color: isDarkVariant ? AppColors.surface : AppColors.cardFace,
+          color: isDarkVariant ? const Color(0xFF1E1B4B) : Colors.white,
           borderRadius: BorderRadius.circular(cornerRadius),
+          border: Border.all(
+            color: isSelected ? AppColors.accentHighlight : const Color(0xFFE2E8F0),
+            width: isSelected ? 2 : 1,
+          ),
           boxShadow: [
             if (isSelected)
               BoxShadow(
-                color: AppColors.accentEnd.withOpacity(0.6),
-                blurRadius: 16,
-                spreadRadius: 2,
+                color: AppColors.accentHighlight.withOpacity(0.6),
+                blurRadius: 12,
+                spreadRadius: 1,
               )
             else
-              const BoxShadow(
-                color: Color.fromARGB(25, 0, 0, 0),
-                blurRadius: 8,
-                offset: Offset(0, 4),
+              BoxShadow(
+                color: Colors.black.withOpacity(0.15),
+                blurRadius: 6,
+                offset: const Offset(0, 3),
               ),
           ],
         ),
         child: Stack(
           children: [
-            // Glossy highlight on realistic cards
-            if (!isDarkVariant)
-              Positioned(
-                top: 2,
-                left: 2,
-                right: 2,
-                height: height * 0.15,
-                child: Container(
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(cornerRadius - 2),
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        Colors.white.withOpacity(0.3),
-                        Colors.transparent,
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            // Card content
-            Padding(
-              padding: EdgeInsets.all(width * 0.1),
+            // Top-left indicator
+            Positioned(
+              top: 6,
+              left: 6,
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
-                  // Rank and suit top-left
                   Text(
                     rankString,
                     style: TextStyle(
-                      fontSize: width * 0.35,
-                      fontWeight: FontWeight.bold,
+                      fontSize: width * 0.22,
+                      fontWeight: FontWeight.w900,
                       color: suitColor,
                       height: 1,
                     ),
@@ -104,21 +83,52 @@ class PlayingCard extends StatelessWidget {
                   Text(
                     suitSymbol,
                     style: TextStyle(
-                      fontSize: width * 0.25,
+                      fontSize: width * 0.16,
                       color: suitColor,
-                      height: 0.8,
+                      height: 1,
                     ),
                   ),
                 ],
               ),
             ),
-            // Large centered suit symbol
+            // Bottom-right indicator (inverted)
+            Positioned(
+              bottom: 6,
+              right: 6,
+              child: RotatedBox(
+                quarterTurns: 2,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    Text(
+                      rankString,
+                      style: TextStyle(
+                        fontSize: width * 0.22,
+                        fontWeight: FontWeight.w900,
+                        color: suitColor,
+                        height: 1,
+                      ),
+                    ),
+                    Text(
+                      suitSymbol,
+                      style: TextStyle(
+                        fontSize: width * 0.16,
+                        color: suitColor,
+                        height: 1,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            // Large center suit icon
             Center(
               child: Text(
                 suitSymbol,
                 style: TextStyle(
-                  fontSize: width * 0.6,
-                  color: suitColor.withOpacity(isDarkVariant ? 0.3 : 0.1),
+                  fontSize: width * 0.45,
+                  color: suitColor.withOpacity(0.12),
                 ),
               ),
             ),
@@ -129,7 +139,7 @@ class PlayingCard extends StatelessWidget {
   }
 }
 
-/// Facedown card representation (back of card).
+/// Facedown card representation with a premium neon-purple glowing design.
 class FacedownCard extends StatelessWidget {
   final bool isSelected;
   final VoidCallback? onTap;
@@ -151,55 +161,42 @@ class FacedownCard extends StatelessWidget {
     return GestureDetector(
       onTap: onTap,
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
+        duration: const Duration(milliseconds: 150),
         width: width,
         height: height,
-        transform: isSelected
-            ? Matrix4.translationValues(0, -8, 0)
-            : Matrix4.identity(),
         decoration: BoxDecoration(
-          color: AppColors.surface,
+          color: const Color(0xFF110C24), // Very dark purple
           borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+            color: isSelected 
+                ? AppColors.accentHighlight 
+                : const Color(0xFF8B5CF6).withOpacity(0.4),
+            width: isSelected ? 2 : 1.2,
+          ),
           boxShadow: [
-            if (isSelected)
-              BoxShadow(
-                color: AppColors.accentEnd.withOpacity(0.6),
-                blurRadius: 16,
-                spreadRadius: 2,
-              )
-            else
-              const BoxShadow(
-                color: Color.fromARGB(25, 0, 0, 0),
-                blurRadius: 8,
-                offset: Offset(0, 4),
-              ),
-          ],
-        ),
-        child: Stack(
-          alignment: Alignment.center,
-          children: [
-            // Back pattern (simplified - spade pattern)
-            Container(
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(8),
-                gradient: LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: [
-                    AppColors.accentStart.withOpacity(0.2),
-                    AppColors.accentEnd.withOpacity(0.2),
-                  ],
-                ),
-              ),
-              child: Center(
-                child: Icon(
-                  Icons.gesture,
-                  color: AppColors.accentHighlight.withOpacity(0.3),
-                  size: width * 0.6,
-                ),
-              ),
+            BoxShadow(
+              color: isSelected 
+                  ? AppColors.accentHighlight.withOpacity(0.4) 
+                  : const Color(0xFF8B5CF6).withOpacity(0.15),
+              blurRadius: isSelected ? 12 : 6,
+              spreadRadius: isSelected ? 1 : 0,
             ),
           ],
+        ),
+        child: Center(
+          child: Text(
+            '♠',
+            style: TextStyle(
+              fontSize: width * 0.45,
+              color: const Color(0xFFD8B4FE), // Glowing light violet spade
+              shadows: [
+                Shadow(
+                  color: const Color(0xFF8B5CF6).withOpacity(0.8),
+                  blurRadius: 8,
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );

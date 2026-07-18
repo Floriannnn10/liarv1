@@ -3,12 +3,14 @@ import 'package:flutter/material.dart';
 import 'app/theme.dart';
 import 'app/router.dart';
 import 'firebase_options.dart';
+import 'services/audio_service.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Firebase.initializeApp(
     options: DefaultFirebaseOptions.currentPlatform,
   );
+  await AudioService().initialize();
   runApp(const MyApp());
 }
 

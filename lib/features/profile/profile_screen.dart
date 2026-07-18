@@ -1,8 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:go_router/go_router.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../app/theme.dart';
 import '../../core/widgets/index.dart';
+import '../../services/audio_service.dart';
+import '../../services/auth_service.dart';
+import '../../core/widgets/edit_profile_dialog.dart';
 
 /// Profile screen showing player stats, badges, and achievements.
 class ProfileScreen extends StatefulWidget {
@@ -16,6 +20,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
   int _selectedNavIndex = 3;
 
   @override
+  void initState() {
+    super.initState();
+    AudioService().playLobby();
+  }
+
+  @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppColors.bgPrimary,
@@ -27,206 +37,236 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ),
           // Main content
           SafeArea(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(24, 24, 24, 100),
-              child: Column(
-                children: [
-                  // Header with back button and settings
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            child: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+              stream: AuthService().getUserProfileStream() ?? const Stream.empty(),
+              builder: (context, snapshot) {
+                final userDoc = snapshot.data?.data();
+                final username = userDoc?['username'] ?? (AuthService().isGuest ? 'Guest' : 'Player');
+                final level = userDoc?['level'] ?? 1;
+                final xp = (userDoc?['xp'] ?? 0) as int;
+                final maxXp = (userDoc?['maxXp'] ?? 100) as int;
+                final coins = userDoc?['coins'] ?? 500;
+                final gems = userDoc?['gems'] ?? 10;
+
+                final gamesPlayed = userDoc?['gamesPlayed'] ?? 0;
+                final wins = userDoc?['wins'] ?? 0;
+                final winRate = gamesPlayed > 0 ? (wins / gamesPlayed * 100).round() : 0;
+
+                final avatarUrl = userDoc?['avatarUrl'] ?? '';
+                final firstLetter = username.isNotEmpty ? username[0].toUpperCase() : 'P';
+                final xpProgress = maxXp > 0 ? (xp / maxXp).clamp(0.0, 1.0) : 0.0;
+
+                return SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(24, 24, 24, 100),
+                  child: Column(
                     children: [
-                      GlassIconButton(
-                        icon: LucideIcons.arrowLeft,
-                        size: 40,
-                        onPressed: () {
-                          context.go('/home');
-                        },
+                      // Header with back button and settings
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          GlassIconButton(
+                            icon: LucideIcons.arrowLeft,
+                            size: 40,
+                            onPressed: () {
+                              context.go('/home');
+                            },
+                          ),
+                          Text(
+                            'PROFILE',
+                            style: Theme.of(context).textTheme.headlineSmall,
+                          ),
+                          GlassIconButton(
+                            icon: LucideIcons.settings,
+                            size: 40,
+                            onPressed: () {
+                              context.go('/settings');
+                            },
+                          ),
+                        ],
                       ),
+                      const SizedBox(height: 32),
+                      // Profile photo and edit
+                      GestureDetector(
+                        onTap: () {
+                          showEditProfileDialog(
+                            context: context,
+                            currentUsername: username,
+                            currentAvatar: avatarUrl.isNotEmpty ? avatarUrl : '🥷',
+                          );
+                        },
+                        child: Stack(
+                          alignment: Alignment.bottomRight,
+                          children: [
+                            Avatar(
+                              size: AppSizes.avatarXLarge,
+                              isOnline: true,
+                              showGradientRing: true,
+                              imagePath: null,
+                              initials: avatarUrl.isNotEmpty ? avatarUrl : firstLetter,
+                            ),
+                            Container(
+                              width: 40,
+                              height: 40,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                gradient: AppGradients.primaryGradient,
+                                boxShadow: AppShadows.neonGlow,
+                              ),
+                              child: Icon(
+                                LucideIcons.edit,
+                                color: AppColors.textPrimary,
+                                size: 20,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      // Name
                       Text(
-                        'PROFILE',
-                        style: Theme.of(context).textTheme.headlineSmall,
+                        username,
+                        style: Theme.of(context).textTheme.headlineMedium,
                       ),
-                      GlassIconButton(
-                        icon: LucideIcons.settings,
-                        size: 40,
-                        onPressed: () {
-                          context.go('/settings');
-                        },
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 32),
-                  // Profile photo and edit
-                  Stack(
-                    alignment: Alignment.bottomRight,
-                    children: [
-                      Avatar(
-                        size: AppSizes.avatarXLarge,
-                        isOnline: true,
-                        showGradientRing: true,
-                      ),
-                      Container(
-                        width: 40,
-                        height: 40,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          gradient: AppGradients.primaryGradient,
-                          boxShadow: AppShadows.neonGlow,
-                        ),
-                        child: Icon(
-                          LucideIcons.edit,
-                          color: AppColors.textPrimary,
-                          size: 20,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                  // Name
-                  Text(
-                    'Florian',
-                    style: Theme.of(context).textTheme.headlineMedium,
-                  ),
-                  const SizedBox(height: 24),
-                  // Level and XP
-                  GlassCard(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      const SizedBox(height: 24),
+                      // Level and XP
+                      GlassCard(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
-                                Icon(
-                                  LucideIcons.star,
-                                  color: AppColors.gold,
-                                  size: 20,
+                                Row(
+                                  children: [
+                                    Icon(
+                                      LucideIcons.star,
+                                      color: AppColors.gold,
+                                      size: 20,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Text(
+                                      'Level $level',
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .titleMedium
+                                          ?.copyWith(
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                    ),
+                                  ],
                                 ),
-                                const SizedBox(width: 8),
                                 Text(
-                                  'Level 12',
+                                  '$xp/$maxXp XP',
                                   style: Theme.of(context)
                                       .textTheme
-                                      .titleMedium
+                                      .bodySmall
                                       ?.copyWith(
-                                        fontWeight: FontWeight.w700,
+                                        color: AppColors.textSecondary,
                                       ),
                                 ),
                               ],
                             ),
-                            Text(
-                              '650/1000 XP',
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .bodySmall
-                                  ?.copyWith(
-                                    color: AppColors.textSecondary,
-                                  ),
+                            const SizedBox(height: 12),
+                            ProgressBar(
+                              value: xpProgress,
+                              height: 8,
                             ),
                           ],
                         ),
-                        const SizedBox(height: 12),
-                        ProgressBar(
-                          value: 0.65,
-                          height: 8,
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 24),
-                  // Stats row
-                  Row(
-                    children: [
-                      Expanded(
-                        child: GlassCard(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Games',
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .bodySmall
-                                    ?.copyWith(
-                                      color: AppColors.textSecondary,
-                                    ),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                '128',
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .headlineSmall
-                                    ?.copyWith(
-                                      fontWeight: FontWeight.w900,
-                                    ),
-                              ),
-                            ],
-                          ),
-                        ),
                       ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: GlassCard(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Wins',
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .bodySmall
-                                    ?.copyWith(
-                                      color: AppColors.textSecondary,
-                                    ),
+                      const SizedBox(height: 24),
+                      // Stats row
+                      Row(
+                        children: [
+                          Expanded(
+                            child: GlassCard(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Games',
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .bodySmall
+                                        ?.copyWith(
+                                          color: AppColors.textSecondary,
+                                        ),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    gamesPlayed.toString(),
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .headlineSmall
+                                        ?.copyWith(
+                                          fontWeight: FontWeight.w900,
+                                        ),
+                                  ),
+                                ],
                               ),
-                              const SizedBox(height: 4),
-                              Text(
-                                '82',
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .headlineSmall
-                                    ?.copyWith(
-                                      fontWeight: FontWeight.w900,
-                                      color: AppColors.success,
-                                    ),
-                              ),
-                            ],
+                            ),
                           ),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: GlassCard(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Win Rate',
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .bodySmall
-                                    ?.copyWith(
-                                      color: AppColors.textSecondary,
-                                    ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: GlassCard(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Wins',
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .bodySmall
+                                        ?.copyWith(
+                                          color: AppColors.textSecondary,
+                                        ),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    wins.toString(),
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .headlineSmall
+                                        ?.copyWith(
+                                          fontWeight: FontWeight.w900,
+                                          color: AppColors.success,
+                                        ),
+                                  ),
+                                ],
                               ),
-                              const SizedBox(height: 4),
-                              Text(
-                                '64%',
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .headlineSmall
-                                    ?.copyWith(
-                                      fontWeight: FontWeight.w900,
-                                    ),
-                              ),
-                            ],
+                            ),
                           ),
-                        ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: GlassCard(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Win Rate',
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .bodySmall
+                                        ?.copyWith(
+                                          color: AppColors.textSecondary,
+                                        ),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    '$winRate%',
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .headlineSmall
+                                        ?.copyWith(
+                                          fontWeight: FontWeight.w900,
+                                        ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
-                    ],
-                  ),
                   const SizedBox(height: 24),
                   // Badges section
                   Column(
@@ -296,8 +336,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   ),
                 ],
               ),
-            ),
-          ),
+            );
+          },
+        ),
+      ),
           // Bottom navigation
           BottomNav(
             currentIndex: _selectedNavIndex,

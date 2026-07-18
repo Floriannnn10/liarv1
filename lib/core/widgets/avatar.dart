@@ -4,6 +4,7 @@ import '../../app/theme.dart';
 /// Avatar widget with circular photo, optional gradient neon ring, online status, and card count.
 class Avatar extends StatelessWidget {
   final String? imagePath;
+  final String? initials;
   final double size;
   final bool isOnline;
   final int? cardCount;
@@ -14,6 +15,7 @@ class Avatar extends StatelessWidget {
   const Avatar({
     Key? key,
     this.imagePath,
+    this.initials,
     this.size = AppSizes.avatarLarge,
     this.isOnline = false,
     this.cardCount,
@@ -59,19 +61,24 @@ class Avatar extends StatelessWidget {
                   : AppColors.accentHighlight.withOpacity(0.3),
               width: 2,
             ),
-            image: imagePath != null
+            image: (imagePath != null && imagePath!.isNotEmpty)
                 ? DecorationImage(
-                    image: AssetImage(imagePath!),
+                    image: imagePath!.startsWith('http')
+                        ? NetworkImage(imagePath!) as ImageProvider
+                        : AssetImage(imagePath!) as ImageProvider,
                     fit: BoxFit.cover,
                   )
                 : null,
           ),
-          child: imagePath == null
+          child: (imagePath == null || imagePath!.isEmpty)
               ? Center(
-                  child: Icon(
-                    Icons.person,
-                    color: AppColors.textSecondary,
-                    size: size * 0.5,
+                  child: Text(
+                    initials ?? 'P',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w800,
+                      fontSize: size * 0.42,
+                    ),
                   ),
                 )
               : null,

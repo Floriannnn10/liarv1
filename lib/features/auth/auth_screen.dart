@@ -7,6 +7,8 @@ import '../../app/theme.dart';
 import '../../core/widgets/index.dart';
 import '../../services/auth_service.dart';
 
+import '../../services/audio_service.dart';
+
 /// Authentication screen with login/signup tabs, glass inputs, and social buttons.
 class AuthScreen extends StatefulWidget {
   const AuthScreen({Key? key}) : super(key: key);
@@ -26,6 +28,7 @@ class _AuthScreenState extends State<AuthScreen>
   @override
   void initState() {
     super.initState();
+    AudioService().playAuth();
     _tabController = TabController(length: 2, vsync: this);
   }
 
@@ -52,38 +55,62 @@ class _AuthScreenState extends State<AuthScreen>
           SafeArea(
             child: Column(
               children: [
-                // Header with logo
+                // Header with back button and centered logo
                 Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Column(
-                    children: [
-                      Container(
-                        width: 64,
-                        height: 64,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          gradient: AppGradients.primaryGradient,
-                          boxShadow: AppShadows.neonGlow,
-                        ),
-                        child: Center(
-                          child: Text(
-                            '♠',
-                            style: Theme.of(context)
-                                .textTheme
-                                .displayLarge
-                                ?.copyWith(
-                                  color: AppColors.textPrimary,
-                                  fontSize: 32,
-                                ),
+                  padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+                  child: SizedBox(
+                    height: 120,
+                    child: Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        const SizedBox(width: double.infinity),
+                        // Back button
+                        Positioned(
+                          left: 0,
+                          top: 8,
+                          child: GlassIconButton(
+                            icon: LucideIcons.arrowLeft,
+                            size: 40,
+                            onPressed: () => context.go('/home'),
                           ),
                         ),
-                      ),
-                      const SizedBox(height: 16),
-                      Text(
-                        'Welcome to LIAR',
-                        style: Theme.of(context).textTheme.headlineSmall,
-                      ),
-                    ],
+                        // Centered welcome logo
+                        Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              width: 52,
+                              height: 52,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                gradient: AppGradients.primaryGradient,
+                                boxShadow: AppShadows.neonGlow,
+                              ),
+                              child: Center(
+                                child: Text(
+                                  '♠',
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .displayLarge
+                                      ?.copyWith(
+                                        color: AppColors.textPrimary,
+                                        fontSize: 26,
+                                      ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              'Welcome to LIAR',
+                              style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                                    fontWeight: FontWeight.w800,
+                                    color: Colors.white,
+                                  ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
                   ),
                 ),
                 // Tab bar – clean pill segmented control
@@ -339,16 +366,19 @@ class _AuthScreenState extends State<AuthScreen>
             Expanded(
               child: _SocialButton(
                 label: 'Google',
-                icon: const SizedBox(
-                  width: 22,
-                  height: 22,
-                  child: CustomPaint(
-                    painter: _GoogleLogoPainter(),
+                icon: ClipRRect(
+                  borderRadius: BorderRadius.circular(4),
+                  child: Image.asset(
+                    'assets/images/google_logo.jpg',
+                    width: 22,
+                    height: 22,
+                    fit: BoxFit.cover,
                   ),
                 ),
                 gradient: const LinearGradient(
-                  colors: [Color(0xFF2B5EE8), Color(0xFF1A73E8)],
+                  colors: [Colors.white, Colors.white],
                 ),
+                textColor: const Color(0xFF1F1F1F),
                 onPressed: () {},
               ),
             ),
@@ -357,16 +387,19 @@ class _AuthScreenState extends State<AuthScreen>
             Expanded(
               child: _SocialButton(
                 label: 'Apple',
-                icon: const SizedBox(
-                  width: 22,
-                  height: 22,
-                  child: CustomPaint(
-                    painter: _AppleLogoPainter(),
+                icon: ClipRRect(
+                  borderRadius: BorderRadius.circular(4),
+                  child: Image.asset(
+                    'assets/images/apple_logo.jpg',
+                    width: 22,
+                    height: 22,
+                    fit: BoxFit.cover,
                   ),
                 ),
                 gradient: const LinearGradient(
-                  colors: [Color(0xFF555555), Color(0xFF1A1A1A)],
+                  colors: [Colors.white, Colors.white],
                 ),
+                textColor: const Color(0xFF1F1F1F),
                 onPressed: () {},
               ),
             ),
@@ -535,12 +568,14 @@ class _SocialButton extends StatefulWidget {
   final String label;
   final Widget icon;
   final LinearGradient gradient;
+  final Color textColor;
   final VoidCallback onPressed;
 
   const _SocialButton({
     required this.label,
     required this.icon,
     required this.gradient,
+    this.textColor = Colors.white,
     required this.onPressed,
   });
 
@@ -568,9 +603,13 @@ class _SocialButtonState extends State<_SocialButton> {
           decoration: BoxDecoration(
             gradient: widget.gradient,
             borderRadius: BorderRadius.circular(13),
+            border: Border.all(
+              color: AppColors.glassBorder,
+              width: 1,
+            ),
             boxShadow: [
               BoxShadow(
-                color: widget.gradient.colors.first.withOpacity(0.3),
+                color: widget.gradient.colors.first.withOpacity(0.15),
                 blurRadius: 12,
                 offset: const Offset(0, 4),
               ),
@@ -584,8 +623,9 @@ class _SocialButtonState extends State<_SocialButton> {
               Text(
                 widget.label,
                 style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                      color: Colors.white,
-                      fontWeight: FontWeight.w600,
+                      color: widget.textColor,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.5,
                     ),
               ),
             ],
@@ -594,95 +634,4 @@ class _SocialButtonState extends State<_SocialButton> {
       ),
     );
   }
-}
-
-/// Paints the authentic 4-color Google 'G' ring logo.
-class _GoogleLogoPainter extends CustomPainter {
-  const _GoogleLogoPainter();
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final cx = size.width / 2;
-    final cy = size.height / 2;
-    final r = size.width / 2;
-    final paint = Paint()..style = PaintingStyle.fill;
-
-    // Colored arc segments (Blue, Red, Yellow, Green)
-    final segs = [
-      (0.0,   90.0,  const Color(0xFF4285F4)),
-      (90.0,  90.0,  const Color(0xFFEA4335)),
-      (180.0, 90.0,  const Color(0xFFFBBC05)),
-      (270.0, 90.0,  const Color(0xFF34A853)),
-    ];
-    for (final s in segs) {
-      paint.color = s.$3;
-      canvas.drawArc(
-        Rect.fromCircle(center: Offset(cx, cy), radius: r),
-        s.$1 * math.pi / 180,
-        s.$2 * math.pi / 180,
-        true,
-        paint,
-      );
-    }
-
-    // White inner ring
-    paint.color = Colors.white;
-    canvas.drawCircle(Offset(cx, cy), r * 0.55, paint);
-
-    // Blue crossbar (right side of G)
-    paint.color = const Color(0xFF4285F4);
-    canvas.drawRect(
-      Rect.fromLTRB(cx, cy - r * 0.20, cx + r + 1, cy + r * 0.20),
-      paint,
-    );
-
-    // White center hole
-    paint.color = Colors.white;
-    canvas.drawCircle(Offset(cx, cy), r * 0.42, paint);
-  }
-
-  @override
-  bool shouldRepaint(_GoogleLogoPainter old) => false;
-}
-
-/// Paints a clean Apple logo silhouette in white.
-class _AppleLogoPainter extends CustomPainter {
-  const _AppleLogoPainter();
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = Colors.white
-      ..style = PaintingStyle.fill;
-
-    final w = size.width;
-    final h = size.height;
-
-    // Apple body
-    final body = Path();
-    body.moveTo(w * 0.50, h * 0.28);
-    body.cubicTo(w * 0.67, h * 0.28, w * 0.83, h * 0.40, w * 0.83, h * 0.60);
-    body.cubicTo(w * 0.83, h * 0.80, w * 0.67, h * 0.95, w * 0.50, h * 0.95);
-    body.cubicTo(w * 0.33, h * 0.95, w * 0.17, h * 0.80, w * 0.17, h * 0.60);
-    body.cubicTo(w * 0.17, h * 0.40, w * 0.33, h * 0.28, w * 0.50, h * 0.28);
-    body.close();
-    canvas.drawPath(body, paint);
-
-    // Leaf / stem
-    final leaf = Path();
-    leaf.moveTo(w * 0.50, h * 0.28);
-    leaf.cubicTo(w * 0.52, h * 0.12, w * 0.67, h * 0.05, w * 0.72, h * 0.09);
-    leaf.cubicTo(w * 0.63, h * 0.14, w * 0.54, h * 0.20, w * 0.50, h * 0.28);
-    leaf.close();
-    canvas.drawPath(leaf, paint);
-
-    // Bite (removes right side chunk)
-    final bite = Paint()
-      ..color = const Color(0xFF1A1A1A)
-      ..style = PaintingStyle.fill;
-    canvas.drawCircle(Offset(w * 0.80, h * 0.50), w * 0.20, bite);
-  }
-
-  @override
-  bool shouldRepaint(_AppleLogoPainter old) => false;
 }

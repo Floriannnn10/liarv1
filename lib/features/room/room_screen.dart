@@ -383,14 +383,16 @@ class _RoomScreenState extends State<RoomScreen> {
             ),
             child: Center(
               child: Text(
-                (player.username.isNotEmpty
-                        ? player.username[0]
-                        : '?')
-                    .toUpperCase(),
-                style: const TextStyle(
+                player.avatarUrl.isNotEmpty
+                    ? player.avatarUrl
+                    : (player.username.isNotEmpty
+                            ? player.username[0]
+                            : '?')
+                        .toUpperCase(),
+                style: TextStyle(
                   color: Colors.white,
                   fontWeight: FontWeight.w800,
-                  fontSize: 18,
+                  fontSize: player.avatarUrl.isNotEmpty ? 20 : 18,
                 ),
               ),
             ),

@@ -31,6 +31,7 @@ class AuthService {
     if (_auth.currentUser == null) {
       await _auth.signInAnonymously();
     }
+    await ensureUserProfileExists();
   }
 
   // ── Register (and link guest account) ─────────────────────────────────────
@@ -86,6 +87,7 @@ class AuthService {
     await _db.collection('users').doc(cred.user!.uid).update({
       'lastSeen': FieldValue.serverTimestamp(),
     });
+    await ensureUserProfileExists();
     return cred;
   }
 
@@ -94,6 +96,36 @@ class AuthService {
   Future<void> logout() => _auth.signOut();
 
   // ── User profile ────────────────────────────────────────────────────────────
+
+  /// Ensures that a Firestore profile document exists for the current user.
+  Future<void> ensureUserProfileExists() async {
+    final user = _auth.currentUser;
+    if (user == null) return;
+    final doc = await _db.collection('users').doc(user.uid).get();
+    if (!doc.exists) {
+      final isAnon = user.isAnonymous;
+      final defaultName = isAnon
+          ? 'Guest_${user.uid.substring(0, 5)}'
+          : (user.displayName ?? user.email?.split('@').first ?? 'Player');
+      await _db.collection('users').doc(user.uid).set({
+        'uid': user.uid,
+        'username': defaultName,
+        'email': user.email ?? '',
+        'level': 1,
+        'xp': 0,
+        'maxXp': 100,
+        'coins': 500,
+        'gems': 10,
+        'rank': 9999,
+        'wins': 0,
+        'losses': 0,
+        'gamesPlayed': 0,
+        'avatarUrl': '',
+        'createdAt': FieldValue.serverTimestamp(),
+        'lastSeen': FieldValue.serverTimestamp(),
+      });
+    }
+  }
 
   /// Fetches the Firestore profile of the currently logged-in user.
   Future<Map<String, dynamic>?> getUserProfile() async {
@@ -114,7 +146,7 @@ class AuthService {
   Future<void> updateUserProfile(Map<String, dynamic> data) async {
     final uid = _auth.currentUser?.uid;
     if (uid == null) return;
-    await _db.collection('users').doc(uid).update(data);
+    await _db.collection('users').doc(uid).set(data, SetOptions(merge: true));
   }
 
   // ── Error helpers ───────────────────────────────────────────────────────────
