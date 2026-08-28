@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'dart:async';
+import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:go_router/go_router.dart';
@@ -32,6 +33,8 @@ class _GameplayScreenState extends State<GameplayScreen>
   Timer? _turnTimer;
   int _turnSeconds = 30;
   String _lastTurnUid = '';
+  bool _isPaused = false;
+  int? _lastShownChallengeTimestamp;
 
   @override
   void initState() {
@@ -75,11 +78,15 @@ class _GameplayScreenState extends State<GameplayScreen>
       _turnTimer?.cancel();
       _turnTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
         if (!mounted) return;
+        if (_isPaused) return;
         setState(() {
           if (_turnSeconds > 0) {
             _turnSeconds--;
           } else {
             _turnTimer?.cancel();
+            if (room.currentTurnUid == _myUid && !_isActing) {
+              _pass(room);
+            }
           }
         });
       });
@@ -88,6 +95,7 @@ class _GameplayScreenState extends State<GameplayScreen>
 
   void _checkAndRunComputerTurn(GameRoom room) {
     if (room.status != GameStatus.playing) return;
+    if (_isPaused) return;
     final currentTurnUid = room.currentTurnUid;
     final isComputerTurn = currentTurnUid.startsWith('computer_');
     final isHost = room.hostId == _myUid;
@@ -102,7 +110,7 @@ class _GameplayScreenState extends State<GameplayScreen>
 
   Future<void> _runComputerTurn(GameRoom room, String botUid) async {
     try {
-      await Future.delayed(const Duration(milliseconds: 2000));
+      await Future.delayed(const Duration(milliseconds: 800));
       if (!mounted) return;
 
       final botHand = await GameService().getPlayerHand(room.id, botUid);
@@ -143,7 +151,23 @@ class _GameplayScreenState extends State<GameplayScreen>
           actingUsername: botPlayer.username,
         );
       } else {
-        final currentRank = room.currentRank;
+        CardRank startRank = room.currentRank;
+        if (!hasLastPlay) {
+          final counts = <CardRank, int>{};
+          for (final c in botHand) {
+            counts[c.rank] = (counts[c.rank] ?? 0) + 1;
+          }
+          CardRank bestRank = CardRank.ace;
+          int maxCount = -1;
+          counts.forEach((rank, count) {
+            if (count > maxCount) {
+              maxCount = count;
+              bestRank = rank;
+            }
+          });
+          startRank = bestRank;
+        }
+        final currentRank = startRank;
         final matchingCards = botHand.where((c) => c.rank.index2 == currentRank.index2).toList();
 
         if (matchingCards.isNotEmpty) {
@@ -223,16 +247,17 @@ class _GameplayScreenState extends State<GameplayScreen>
 
   // ── Actions ────────────────────────────────────────────────────────────────
 
-  Future<void> _playCards(GameRoom room, List<GameCard> myHand) async {
+  Future<void> _playCards(GameRoom room, List<GameCard> myHand, {CardRank? forcedRank}) async {
     if (_selectedIndices.isEmpty) { _showError('Select at least 1 card.'); return; }
     if (_selectedIndices.length > 4) { _showError('You can play at most 4 cards.'); return; }
     setState(() => _isActing = true);
     try {
+      final rankToPlay = forcedRank ?? _claimedRank;
       await GameService().playCards(
         roomId: room.id,
         room: room,
         selectedCards: _selectedIndices.map((i) => myHand[i]).toList(),
-        claimedRank: _claimedRank,
+        claimedRank: rankToPlay,
       );
       setState(() { _selectedIndices.clear(); });
     } catch (e) { _showError(e.toString()); }
@@ -315,7 +340,7 @@ class _GameplayScreenState extends State<GameplayScreen>
 
   Widget _buildGame(GameRoom room, List<GameCard> myHand) {
     final isMyTurn = room.currentTurnUid == _myUid;
-    final canChallenge = room.lastPlay != null && room.lastPlay!.uid != _myUid;
+    final canChallenge = isMyTurn && room.lastPlay != null && room.lastPlay!.uid != _myUid;
     
     // Sort opponents clockwise starting from the player after the user
     final myIndex = room.players.indexWhere((p) => p.uid == _myUid);
@@ -527,7 +552,7 @@ class _GameplayScreenState extends State<GameplayScreen>
                   bottom: 60,
                   left: 0,
                   right: 0,
-                  child: _buildFannedHand(myHand, isMyTurn),
+                  child: _buildFannedHand(myHand, isMyTurn, room),
                 ),
                 
                 // 3. Bottom actions (Emoji, LIAR!, Mic) - bottom layer
@@ -584,17 +609,37 @@ class _GameplayScreenState extends State<GameplayScreen>
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        GestureDetector(
-          onTap: () => _showMenuOptions(room),
-          child: Container(
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: const Color(0xFF1E1B4B).withOpacity(0.6),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: Colors.white.withOpacity(0.05)),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            GestureDetector(
+              onTap: () => _showMenuOptions(room),
+              child: Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF1E1B4B).withOpacity(0.6),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: Colors.white.withOpacity(0.05)),
+                ),
+                child: const Icon(LucideIcons.menu, color: Colors.white, size: 20),
+              ),
             ),
-            child: const Icon(LucideIcons.menu, color: Colors.white, size: 20),
-          ),
+            if (room.isComputerRoom) ...[
+              const SizedBox(width: 8),
+              GestureDetector(
+                onTap: () => _showPauseDialog(),
+                child: Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF1E1B4B).withOpacity(0.6),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: Colors.white.withOpacity(0.05)),
+                  ),
+                  child: const Icon(LucideIcons.pause, color: Colors.white, size: 20),
+                ),
+              ),
+            ],
+          ],
         ),
         
         Column(
@@ -663,20 +708,7 @@ class _GameplayScreenState extends State<GameplayScreen>
 
   String _formatLastPlay(LastPlay play) {
     final count = play.count;
-    final rank = play.claimedRank;
-    String rankStr = '';
-    if (rank == CardRank.ace) {
-      rankStr = 'As';
-    } else if (rank == CardRank.jack) {
-      rankStr = count > 1 ? 'Valets' : 'Valet';
-    } else if (rank == CardRank.queen) {
-      rankStr = count > 1 ? 'Dames' : 'Dame';
-    } else if (rank == CardRank.king) {
-      rankStr = count > 1 ? 'Rois' : 'Roi';
-    } else {
-      rankStr = rank.display;
-    }
-    return '$count $rankStr';
+    return '$count ${count > 1 ? "cartes" : "carte"}';
   }
 
   Widget _buildClaimBubble(GameRoom room) {
@@ -704,7 +736,9 @@ class _GameplayScreenState extends State<GameplayScreen>
               const Icon(LucideIcons.target, color: Color(0xFFC084FC), size: 12),
               const SizedBox(width: 5),
               Text(
-                'TARGET: ${_formatTarget(room.currentRank)}',
+                room.lastPlay == null
+                    ? 'TARGET: Libre'
+                    : 'TARGET: ${_formatTarget(room.currentRank)}',
                 style: const TextStyle(
                   color: Color(0xFFC084FC),
                   fontWeight: FontWeight.w900,
@@ -837,7 +871,15 @@ class _GameplayScreenState extends State<GameplayScreen>
         // Right Button: PLAY
         Expanded(
           child: GestureDetector(
-            onTap: canPlay ? () => _showClaimDialog(room, myHand) : null,
+            onTap: canPlay
+                ? () {
+                    if (room.lastPlay == null) {
+                      _showClaimDialog(room, myHand);
+                    } else {
+                      _playCards(room, myHand, forcedRank: room.currentRank);
+                    }
+                  }
+                : null,
             child: Container(
               height: 48,
               decoration: BoxDecoration(
@@ -911,10 +953,10 @@ class _GameplayScreenState extends State<GameplayScreen>
                           colors: [Color(0xFFEF4444), Color(0xFFB91C1C)],
                         )
                       : null,
-                  color: canChallenge ? null : Colors.red.withOpacity(0.1),
+                  color: canChallenge ? null : const Color(0xFF1E1B4B).withOpacity(0.3),
                   borderRadius: BorderRadius.circular(24),
                   border: Border.all(
-                    color: canChallenge ? const Color(0xFFFCA5A5) : Colors.red.withOpacity(0.2),
+                    color: canChallenge ? const Color(0xFFFCA5A5) : Colors.white.withOpacity(0.05),
                     width: 1.5,
                   ),
                   boxShadow: [
@@ -929,7 +971,7 @@ class _GameplayScreenState extends State<GameplayScreen>
                   child: Text(
                     '💥 LIAR! 💥',
                     style: TextStyle(
-                      color: canChallenge ? Colors.white : Colors.red.withOpacity(0.4),
+                      color: canChallenge ? Colors.white : Colors.white24,
                       fontWeight: FontWeight.w900,
                       fontSize: 14,
                       letterSpacing: 1.5,
@@ -960,7 +1002,7 @@ class _GameplayScreenState extends State<GameplayScreen>
     );
   }
 
-  Widget _buildFannedHand(List<GameCard> hand, bool isMyTurn) {
+  Widget _buildFannedHand(List<GameCard> hand, bool isMyTurn, GameRoom room) {
     if (hand.isEmpty) return const SizedBox.shrink();
     
     final cardWidth = 66.0;
@@ -974,11 +1016,12 @@ class _GameplayScreenState extends State<GameplayScreen>
     }
 
     return SizedBox(
-      height: cardHeight + 30,
+      height: cardHeight + 35,
       child: Stack(
         alignment: Alignment.bottomCenter,
         children: List.generate(N, (i) {
           final isSelected = _selectedIndices.contains(i);
+          final isTarget = isMyTurn && room.lastPlay != null && hand[i].rank == room.currentRank;
           
           final relativePos = N > 1 ? (i / (N - 1)) - 0.5 : 0.0;
           final angle = relativePos * 0.4;
@@ -993,7 +1036,9 @@ class _GameplayScreenState extends State<GameplayScreen>
               0.0,
             )..rotateZ(angle),
             alignment: Alignment.bottomCenter,
-            child: GestureDetector(
+            child: CardDealTransition(
+              index: i,
+              child: GestureDetector(
               onTap: isMyTurn
                   ? () => setState(() {
                         if (isSelected) {
@@ -1007,16 +1052,20 @@ class _GameplayScreenState extends State<GameplayScreen>
                         }
                       })
                   : null,
-              child: PlayingCard(
-                rank: hand[i].rank,
-                suit: hand[i].suit,
-                isSelected: isSelected,
-                width: cardWidth,
-                height: cardHeight,
+              child: TargetHighlightWrapper(
+                enabled: isTarget,
+                child: PlayingCard(
+                  rank: hand[i].rank,
+                  suit: hand[i].suit,
+                  isSelected: isSelected,
+                  width: cardWidth,
+                  height: cardHeight,
+                ),
               ),
             ),
-          );
-        }),
+          ),
+        );
+      }),
       ),
     );
   }
@@ -1163,6 +1212,115 @@ class _GameplayScreenState extends State<GameplayScreen>
     );
   }
 
+  void _showPauseDialog() {
+    setState(() {
+      _isPaused = true;
+    });
+
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) {
+        return BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
+          child: Dialog(
+            backgroundColor: const Color(0xFF0F0B21),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(20),
+              side: const BorderSide(color: Color(0xFF3B2E68)),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text(
+                    'GAME PAUSED',
+                    style: TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w900,
+                      color: Colors.white,
+                      letterSpacing: 2,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    'The game is paused. Take your time to think!',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 14,
+                      color: Colors.white.withOpacity(0.6),
+                    ),
+                  ),
+                  const SizedBox(height: 24),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextButton(
+                          onPressed: () {
+                            Navigator.pop(context);
+                            context.go('/home');
+                          },
+                          style: TextButton.styleFrom(
+                            foregroundColor: Colors.redAccent,
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                          ),
+                          child: const Text(
+                            'Quit',
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 14,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 16),
+                      Expanded(
+                        child: Container(
+                          decoration: BoxDecoration(
+                            gradient: const LinearGradient(
+                              colors: [Color(0xFF3B82F6), Color(0xFF8B5CF6)],
+                            ),
+                            borderRadius: BorderRadius.circular(24),
+                          ),
+                          child: ElevatedButton(
+                            onPressed: () {
+                              Navigator.pop(context);
+                              setState(() {
+                                _isPaused = false;
+                                _isComputerThinking = false;
+                              });
+                            },
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: Colors.transparent,
+                              shadowColor: Colors.transparent,
+                              padding: const EdgeInsets.symmetric(vertical: 12),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(24),
+                              ),
+                            ),
+                            child: const Text(
+                              'Resume',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.bold,
+                                fontSize: 14,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
   void _showEmojiReactionPicker(GameRoom room) {
     showModalBottomSheet(
       context: context,
@@ -1235,17 +1393,65 @@ class _GameplayScreenState extends State<GameplayScreen>
                     color: didWin ? AppColors.gold : AppColors.textSecondary),
               ),
               const SizedBox(height: 48),
-              PrimaryButton(text: 'HOME', onPressed: () => context.go('/home')),
-              const SizedBox(height: 14),
-              OutlinedButton(
-                onPressed: () => context.go('/room'),
-                style: OutlinedButton.styleFrom(
-                  side: const BorderSide(color: AppColors.accentHighlight),
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+              GestureDetector(
+                onTap: () {
+                  context.go('/results?victory=$didWin');
+                },
+                child: Container(
+                  width: double.infinity,
+                  height: 52,
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      colors: [Color(0xFF8B5CF6), Color(0xFFEC4899)],
+                    ),
+                    borderRadius: BorderRadius.circular(26),
+                    boxShadow: [
+                      BoxShadow(
+                        color: const Color(0xFFEC4899).withOpacity(0.3),
+                        blurRadius: 16,
+                        offset: const Offset(0, 4),
+                      ),
+                    ],
+                  ),
+                  child: const Center(
+                    child: Text(
+                      'VIEW REWARDS & STATS',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w900,
+                        fontSize: 15,
+                        letterSpacing: 1.5,
+                      ),
+                    ),
+                  ),
                 ),
-                child: Text('PLAY AGAIN',
-                    style: Theme.of(context).textTheme.labelLarge?.copyWith(color: AppColors.accentHighlight)),
+              ),
+              const SizedBox(height: 14),
+              GestureDetector(
+                onTap: () => context.go('/home'),
+                child: Container(
+                  width: double.infinity,
+                  height: 52,
+                  decoration: BoxDecoration(
+                    color: Colors.white.withOpacity(0.04),
+                    borderRadius: BorderRadius.circular(26),
+                    border: Border.all(
+                      color: Colors.white.withOpacity(0.1),
+                      width: 1.5,
+                    ),
+                  ),
+                  child: Center(
+                    child: Text(
+                      'GO HOME',
+                      style: TextStyle(
+                        color: Colors.white.withOpacity(0.7),
+                        fontWeight: FontWeight.w800,
+                        fontSize: 15,
+                        letterSpacing: 1.5,
+                      ),
+                    ),
+                  ),
+                ),
               ),
             ],
           ),
@@ -1255,9 +1461,9 @@ class _GameplayScreenState extends State<GameplayScreen>
   }
 
 
-  Widget _buildLoading() => Scaffold(
+  Widget _buildLoading() => const Scaffold(
     backgroundColor: AppColors.bgPrimary,
-    body: const Center(child: CircularProgressIndicator(color: AppColors.accentEnd)),
+    body: Center(child: EvilSpadeLoader(message: 'Loading Arena...')),
   );
 
   void _confirmLeave(GameRoom room) {
@@ -1298,4 +1504,168 @@ class _GameplayScreenState extends State<GameplayScreen>
       gradient: RadialGradient(colors: [c.withOpacity(opacity), c.withOpacity(0)]),
     ),
   );
+}
+
+class TargetHighlightWrapper extends StatefulWidget {
+  final Widget child;
+  final bool enabled;
+
+  const TargetHighlightWrapper({
+    Key? key,
+    required this.child,
+    required this.enabled,
+  }) : super(key: key);
+
+  @override
+  State<TargetHighlightWrapper> createState() => _TargetHighlightWrapperState();
+}
+
+class _TargetHighlightWrapperState extends State<TargetHighlightWrapper>
+    with SingleTickerProviderStateMixin {
+  late AnimationController _controller;
+  late Animation<double> _bounceAnimation;
+  late Animation<double> _glowAnimation;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1200),
+    );
+
+    _bounceAnimation = Tween<double>(begin: 0.0, end: -8.0).animate(
+      CurvedAnimation(
+        parent: _controller,
+        curve: const Interval(0.0, 0.5, curve: Curves.easeOut),
+        reverseCurve: const Interval(0.5, 1.0, curve: Curves.easeIn),
+      ),
+    );
+
+    _glowAnimation = Tween<double>(begin: 4.0, end: 16.0).animate(
+      CurvedAnimation(
+        parent: _controller,
+        curve: Curves.easeInOut,
+      ),
+    );
+
+    if (widget.enabled) {
+      _controller.repeat(reverse: true);
+    }
+  }
+
+  @override
+  void didUpdateWidget(TargetHighlightWrapper oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.enabled != oldWidget.enabled) {
+      if (widget.enabled) {
+        _controller.repeat(reverse: true);
+      } else {
+        _controller.stop();
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!widget.enabled) return widget.child;
+
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, child) {
+        return Transform.translate(
+          offset: Offset(0, _bounceAnimation.value),
+          child: Container(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(10),
+              boxShadow: [
+                BoxShadow(
+                  color: const Color(0xFFC084FC).withOpacity(0.8),
+                  blurRadius: _glowAnimation.value,
+                  spreadRadius: _glowAnimation.value / 4,
+                ),
+              ],
+            ),
+            child: widget.child,
+          ),
+        );
+      },
+    );
+  }
+}
+
+class CardDealTransition extends StatefulWidget {
+  final Widget child;
+  final int index;
+
+  const CardDealTransition({
+    Key? key,
+    required this.child,
+    required this.index,
+  }) : super(key: key);
+
+  @override
+  State<CardDealTransition> createState() => _CardDealTransitionState();
+}
+
+class _CardDealTransitionState extends State<CardDealTransition>
+    with SingleTickerProviderStateMixin {
+  late AnimationController _controller;
+  late Animation<double> _slideAnimation;
+  late Animation<double> _scaleAnimation;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 600),
+    );
+
+    _slideAnimation = Tween<double>(begin: 250.0, end: 0.0).animate(
+      CurvedAnimation(parent: _controller, curve: Curves.easeOutBack),
+    );
+
+    _scaleAnimation = Tween<double>(begin: 0.4, end: 1.0).animate(
+      CurvedAnimation(parent: _controller, curve: Curves.easeOutCubic),
+    );
+
+    // Staggered delay for dealing cards
+    Future.delayed(Duration(milliseconds: widget.index * 60), () {
+      if (mounted) {
+        _controller.forward();
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, child) {
+        return Transform.translate(
+          offset: Offset(0, _slideAnimation.value),
+          child: Transform.scale(
+            scale: _scaleAnimation.value,
+            child: Opacity(
+              opacity: _controller.value.clamp(0.0, 1.0),
+              child: widget.child,
+            ),
+          ),
+        );
+      },
+    );
+  }
 }

@@ -11,3 +11,5 @@ export 'badge_circle.dart';
 export 'progress_bar.dart';
 export 'rarity_chip.dart';
 export 'theme_tile.dart';
+export 'evil_spade_loader.dart';
+export 'player_avatar.dart';

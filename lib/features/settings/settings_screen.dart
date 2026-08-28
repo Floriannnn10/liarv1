@@ -247,8 +247,81 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   const SizedBox(height: 16),
                   GlassCard(
                     onTap: () {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Privacy & Security — coming soon')),
+                      context.push('/customization');
+                    },
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          'Cards & Themes Customization',
+                          style: Theme.of(context).textTheme.bodyMedium,
+                        ),
+                        Icon(
+                          LucideIcons.palette,
+                          color: AppColors.textSecondary,
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  GlassCard(
+                    onTap: () {
+                      showDialog(
+                        context: context,
+                        builder: (ctx) => AlertDialog(
+                          backgroundColor: AppColors.bgSecondary,
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                          title: Row(
+                            children: [
+                              const Icon(LucideIcons.shieldCheck, color: AppColors.cyan),
+                              const SizedBox(width: 8),
+                              Text('Privacy & Security', style: Theme.of(context).textTheme.titleMedium),
+                            ],
+                          ),
+                          content: SingleChildScrollView(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Text(
+                                  'Politique de Confidentialité et Protection des Données',
+                                  style: TextStyle(fontWeight: FontWeight.bold, color: Colors.white),
+                                ),
+                                const SizedBox(height: 8),
+                                Text(
+                                  'LIAR protège vos données personnelles. Nous collectons uniquement votre pseudonyme, adresse e-mail et vos statistiques de jeu pour assurer le fonctionnement du matchmaking et des classements.',
+                                  style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
+                                ),
+                                const SizedBox(height: 12),
+                                const Text(
+                                  'Sécurité des Paiements',
+                                  style: TextStyle(fontWeight: FontWeight.bold, color: Colors.white),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  'Tous les achats de gemmes sont sécurisés et traités par Apple App Store / Google Play Store. Aucune donnée bancaire n\'est conservée sur nos serveurs.',
+                                  style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
+                                ),
+                                const SizedBox(height: 12),
+                                const Text(
+                                  'Vos Droits (RGPD / CCPA)',
+                                  style: TextStyle(fontWeight: FontWeight.bold, color: Colors.white),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  'Conformément aux directives App Store & Play Store, vous pouvez demander la suppression définitive de votre compte et de toutes vos données à tout moment via le bouton "Supprimer mon compte".',
+                                  style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
+                                ),
+                              ],
+                            ),
+                          ),
+                          actions: [
+                            TextButton(
+                              onPressed: () => Navigator.pop(ctx),
+                              child: const Text('Fermer'),
+                            ),
+                          ],
+                        ),
                       );
                     },
                     child: Row(
@@ -302,7 +375,84 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             .textTheme
                             .labelLarge
                             ?.copyWith(
-                              color: AppColors.dangerStart,
+                              color: AppColors.textSecondary,
+                            ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  // Delete Account Card (Mandatory App Store Guideline 5.1.1(v) & Play Store Policy)
+                  GlassCard(
+                    onTap: () {
+                      showDialog(
+                        context: context,
+                        builder: (ctx) => AlertDialog(
+                          backgroundColor: AppColors.bgSecondary,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(20),
+                            side: const BorderSide(color: Color(0xFFEF4444), width: 1.5),
+                          ),
+                          title: const Row(
+                            children: [
+                              Icon(LucideIcons.alertTriangle, color: Color(0xFFEF4444)),
+                              SizedBox(width: 8),
+                              Text('Supprimer mon compte', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16)),
+                            ],
+                          ),
+                          content: const Text(
+                            'ATTENTION : Cette action est irréversible.\n\nToutes vos gemmes, pièces, statistiques de jeu et liste d\'amis seront définitivement supprimées.\n\nVoulez-vous vraiment continuer ?',
+                            style: TextStyle(color: Colors.white70, fontSize: 13),
+                          ),
+                          actions: [
+                            TextButton(
+                              onPressed: () => Navigator.pop(ctx),
+                              child: const Text('Annuler', style: TextStyle(color: Colors.white70)),
+                            ),
+                            ElevatedButton(
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: const Color(0xFFEF4444),
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                              ),
+                              onPressed: () async {
+                                Navigator.pop(ctx);
+                                try {
+                                  await AuthService().deleteAccount();
+                                  if (context.mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(
+                                        content: Text('Votre compte a été supprimé avec succès.'),
+                                        backgroundColor: Color(0xFF10B981),
+                                      ),
+                                    );
+                                    context.go('/auth');
+                                  }
+                                } catch (e) {
+                                  if (context.mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        content: Text(e.toString().replaceAll('Exception: ', '')),
+                                        backgroundColor: const Color(0xFFEF4444),
+                                      ),
+                                    );
+                                  }
+                                }
+                              },
+                              child: const Text('SUPPRIMER', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                    child: Center(
+                      child: Text(
+                        'SUPPRIMER MON COMPTE',
+                        style: Theme.of(context)
+                            .textTheme
+                            .labelLarge
+                            ?.copyWith(
+                              color: const Color(0xFFEF4444),
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 1.0,
                             ),
                       ),
                     ),

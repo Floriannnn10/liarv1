@@ -50,6 +50,7 @@ class GameService {
       'currentTurnIndex': 0,
       'currentRank': 0, // Ace
       'pileCount': 0,
+      'pileCards': [],
       'lastPlay': null,
       'winnerId': null,
       'message': null,
@@ -214,8 +215,9 @@ class GameService {
       'currentTurnIndex': 0,
       'currentRank': 0, // Start with Ace
       'pileCount': 0,
+      'pileCards': [],
       'lastPlay': null,
-      'message': '${room.players[0].username}\'s turn — play ACES',
+      'message': 'Au tour de ${room.players[0].username} — Choisissez la carte de départ !',
     });
 
     await batch.commit();
@@ -286,9 +288,10 @@ class GameService {
       'currentTurnIndex': 0,
       'currentRank': 0, // Ace
       'pileCount': 0,
+      'pileCards': [],
       'lastPlay': null,
       'winnerId': null,
-      'message': '$name\'s turn — play ACES',
+      'message': 'Au tour de $name — Choisissez la carte de départ !',
       'consecutivePasses': 0,
       'createdAt': FieldValue.serverTimestamp(),
     });
@@ -401,12 +404,25 @@ class GameService {
     });
   }
 
-  String _formatRankFrench(CardRank rank, int count) {
-    if (rank == CardRank.ace) return 'As';
-    if (rank == CardRank.jack) return count > 1 ? 'Valets' : 'Valet';
-    if (rank == CardRank.queen) return count > 1 ? 'Dames' : 'Dame';
-    if (rank == CardRank.king) return count > 1 ? 'Rois' : 'Roi';
-    return rank.display;
+  String _formatRankEnglish(CardRank rank, int count) {
+    if (rank == CardRank.ace) return count > 1 ? 'Aces' : 'Ace';
+    if (rank == CardRank.jack) return count > 1 ? 'Jacks' : 'Jack';
+    if (rank == CardRank.queen) return count > 1 ? 'Queens' : 'Queen';
+    if (rank == CardRank.king) return count > 1 ? 'Kings' : 'King';
+    return '${rank.display}${count > 1 ? "s" : ""}';
+  }
+
+  int _getNextTurnIndexFromPlayersList(List<Map<String, dynamic>> playersList, int startIndex) {
+    int idx = (startIndex + 1) % playersList.length;
+    for (int i = 0; i < playersList.length; i++) {
+      final p = playersList[idx];
+      final cardCount = (p['cardCount'] as num?)?.toInt() ?? 0;
+      if (cardCount > 0) {
+        return idx;
+      }
+      idx = (idx + 1) % playersList.length;
+    }
+    return startIndex;
   }
 
   /// Plays [cards] face-down, claiming they are all [claimedRank].
@@ -460,13 +476,18 @@ class GameService {
       return p.toMap();
     }).toList();
 
-    // Next turn index
-    final nextIndex = (myIndex + 1) % room.players.length;
-    final nextPlayer = room.players[nextIndex];
+    // Next turn index (skip players with 0 cards)
+    final nextIndex = _getNextTurnIndexFromPlayersList(updatedPlayers, myIndex);
+    final nextPlayerMap = updatedPlayers[nextIndex];
+    final nextPlayerUsername = nextPlayerMap['username'] as String;
 
-    // Check win condition
-    final didWin = newHandCodes.isEmpty;
-    final nextRankIndex = (claimedRank.index2 + 1) % 13;
+    // Check game over condition: game is over only if 1 or 0 players have cards left
+    final activePlayersCount = updatedPlayers.where((p) => (p['cardCount'] as num) > 0).length;
+    final isGameOver = activePlayersCount <= 1;
+    
+    // In French Menteur: the target rank remains the same throughout the round!
+    // It only gets set by the player starting the round (when lastPlay is null).
+    final newRankIndex = room.lastPlay == null ? claimedRank.index2 : room.currentRank.index2;
 
     final batch = _db.batch();
 
@@ -481,18 +502,23 @@ class GameService {
       'players': updatedPlayers,
       'lastPlay': lastPlay.toMap(),
       'pileCount': room.pileCount + selectedCards.length,
+      'pileCards': FieldValue.arrayUnion(selectedCodes),
       'currentTurnIndex': nextIndex,
-      'currentRank': nextRankIndex,
+      'currentRank': newRankIndex,
       'consecutivePasses': 0,
-      'status': didWin ? 'finished' : 'playing',
-      'winnerId': didWin ? uid : null,
-      'message': didWin
-          ? '🏆 ${myPlayer.username} a gagné !'
-          : '${myPlayer.username} a dit : ${selectedCards.length} ${_formatRankFrench(claimedRank, selectedCards.length)}. '
-              'Au tour de ${nextPlayer.username} — contester (LIAR!) ou jouer des ${_formatRankFrench(CardRank.values[nextRankIndex], 2)}.',
+      'status': isGameOver ? 'finished' : 'playing',
+      'winnerId': isGameOver ? uid : null,
+      'message': isGameOver
+          ? '🏆 ${myPlayer.username} has won!'
+          : '${myPlayer.username} claimed: ${selectedCards.length} ${_formatRankEnglish(CardRank.values[newRankIndex], selectedCards.length)}. '
+              'Next turn: $nextPlayerUsername — challenge (LIAR!), pass, or play ${_formatRankEnglish(CardRank.values[newRankIndex], 2)}.',
     });
 
     await batch.commit();
+
+    if (isGameOver) {
+      _updateStatsForWinnerAndLosers(room, uid);
+    }
   }
 
   /// Calls LIAR on the last play. Resolves the challenge.
@@ -530,13 +556,18 @@ class GameService {
         .get();
     final loserHandCodes = List<String>.from(loserHandDoc.data()?['cards'] ?? []);
 
-    // Add pile cards to loser's hand (simplified: add `pileCount` face-down cards)
-    final rng = Random();
-    final deck = GameCard.fullDeck;
-    final extraCards = List.generate(
-      room.pileCount,
-      (_) => deck[rng.nextInt(deck.length)].toCode(),
-    );
+    // Add pile cards to loser's hand (uses actual cards played, fallbacks to random if empty)
+    final List<String> extraCards;
+    if (room.pileCards.isNotEmpty) {
+      extraCards = room.pileCards;
+    } else {
+      final rng = Random();
+      final deck = GameCard.fullDeck;
+      extraCards = List.generate(
+        room.pileCount,
+        (_) => deck[rng.nextInt(deck.length)].toCode(),
+      );
+    }
     final newLoserHand = [...loserHandCodes, ...extraCards];
 
     // Update loser hand in Firestore
@@ -554,24 +585,54 @@ class GameService {
       {'cards': newLoserHand},
     );
 
-    // Next turn: loser plays next
-    final loserIndex = room.players.indexWhere((p) => p.uid == loserUid);
+    // Next turn: winner plays next (but if the winner has 0 cards, skip to next player with cards)
+    final winnerUid = wasLying ? uid : lastPlay.uid;
+    final winnerIndex = room.players.indexWhere((p) => p.uid == winnerUid);
+
+    // Find if game is over
+    final activePlayersCount = updatedPlayers.where((p) => (p['cardCount'] as num) > 0).length;
+    final isGameOver = activePlayersCount <= 1;
+
+    // Get the actual index for the next turn
+    int nextTurnIndex = winnerIndex;
+    final winnerPlayerMap = updatedPlayers[winnerIndex];
+    if ((winnerPlayerMap['cardCount'] as num) == 0 && !isGameOver) {
+      // Find the next player after winner who has cards
+      nextTurnIndex = _getNextTurnIndexFromPlayersList(updatedPlayers, winnerIndex);
+    }
+
+    final challengeResult = {
+      'challengerUid': uid,
+      'challengerUsername': challengerUsername,
+      'challengedUid': lastPlay.uid,
+      'challengedUsername': lastPlay.username,
+      'wasLying': wasLying,
+      'claimedRank': lastPlay.claimedRank.index2,
+      'actualCardCodes': lastPlay.actualCardCodes,
+      'timestamp': DateTime.now().millisecondsSinceEpoch,
+    };
 
     batch.update(_db.collection('rooms').doc(roomId), {
       'players': updatedPlayers,
       'pileCount': 0,
+      'pileCards': [],
       'lastPlay': null,
-      'currentTurnIndex': loserIndex,
+      'currentTurnIndex': nextTurnIndex,
       'currentRank': 0,
       'consecutivePasses': 0,
+      'status': isGameOver ? 'finished' : 'playing',
+      'winnerId': isGameOver ? winnerUid : null,
+      'lastChallengeResult': challengeResult,
       'message': wasLying
-          ? '🎯 $challengerUsername a démasqué le mensonge de ${lastPlay.username} ! '
-              '$loserUsername ramasse les ${room.pileCount} cartes !'
-          : '😮 $challengerUsername s\'est trompé ! '
-              '$loserUsername ramasse les ${room.pileCount} cartes !',
+          ? '🎯 $challengerUsername exposed ${lastPlay.username}\'s lie! $loserUsername collects the ${room.pileCount} cards!'
+          : '😮 $challengerUsername was wrong! $loserUsername collects the ${room.pileCount} cards!',
     });
 
     await batch.commit();
+
+    if (isGameOver) {
+      _updateStatsForWinnerAndLosers(room, winnerUid);
+    }
   }
 
   // ── Pass ──────────────────────────────────────────────────────────────────
@@ -589,14 +650,15 @@ class GameService {
     if (room.currentTurnUid != uid) throw Exception('Not your turn!');
 
     final myIndex = room.players.indexWhere((p) => p.uid == uid);
-    final nextIndex = (myIndex + 1) % room.players.length;
+    final playersMapList = room.players.map((p) => p.toMap()).toList();
+    final nextIndex = _getNextTurnIndexFromPlayersList(playersMapList, myIndex);
     final nextPlayer = room.players[nextIndex];
 
     // Track consecutive passes — if everyone has passed in a round,
     // the pile is cleared and the last player who played starts fresh.
     final newPassCount = (room.consecutivePasses) + 1;
-    final totalOtherPlayers = room.players.length - 1;
-    final allPassed = newPassCount >= totalOtherPlayers && room.lastPlay != null;
+    final activePlayersCount = room.players.where((p) => p.cardCount > 0).length;
+    final allPassed = newPassCount >= activePlayersCount && room.lastPlay != null;
 
     if (allPassed) {
       // Everyone believed the last play — clear the pile, last player starts
@@ -606,17 +668,18 @@ class GameService {
         'currentTurnIndex': lastPlayerIndex,
         'lastPlay': null,
         'pileCount': 0,
+        'pileCards': [],
         'consecutivePasses': 0,
         'currentRank': 0,
         'message':
-            '✅ Tout le monde a cru ${room.lastPlay!.username} ! La pile est vidée. ${room.lastPlay!.username} rejoue.',
+            '✅ Everyone believed ${room.lastPlay!.username}! The pile is cleared. ${room.lastPlay!.username} plays next.',
       });
     } else {
       await _db.collection('rooms').doc(roomId).update({
         'currentTurnIndex': nextIndex,
         'consecutivePasses': newPassCount,
         'message':
-            '⏭️ $username a passé. Au tour de ${nextPlayer.username} — contester (LIAR!), passer ou jouer des ${_formatRankFrench(room.currentRank, 2)}.',
+            '⏭️ $username passed. Next turn: ${nextPlayer.username} — challenge (LIAR!), pass, or play ${_formatRankEnglish(room.currentRank, 2)}.',
       });
     }
   }
@@ -650,5 +713,72 @@ class GameService {
   /// Updates the message in the room document (used for reactions, chat, etc.).
   Future<void> updateRoomMessage(String roomId, String message) async {
     await _db.collection('rooms').doc(roomId).update({'message': message});
+  }
+
+  Future<void> _updateStatsForPlayer(String playerUid, {required bool won}) async {
+    final userDocRef = _db.collection('users').doc(playerUid);
+    try {
+      await _db.runTransaction((transaction) async {
+        final snapshot = await transaction.get(userDocRef);
+        if (!snapshot.exists) return;
+        final data = snapshot.data()!;
+        final gamesPlayed = (data['gamesPlayed'] as num?)?.toInt() ?? 0;
+        final wins = (data['wins'] as num?)?.toInt() ?? 0;
+        final losses = (data['losses'] as num?)?.toInt() ?? 0;
+        final coins = (data['coins'] as num?)?.toInt() ?? 0;
+        final gems = (data['gems'] as num?)?.toInt() ?? 0;
+        final level = (data['level'] as num?)?.toInt() ?? 1;
+        final xp = (data['xp'] as num?)?.toInt() ?? 0;
+        final maxXp = (data['maxXp'] as num?)?.toInt() ?? 100;
+
+        final newGamesPlayed = gamesPlayed + 1;
+        int newWins = wins;
+        int newLosses = losses;
+        int newCoins = coins;
+        int newGems = gems;
+        int newXp = xp;
+        int newLevel = level;
+        int newMaxXp = maxXp;
+
+        if (won) {
+          newWins++;
+          newCoins += 100;
+          newGems += 2;
+          newXp += 50;
+        } else {
+          newLosses++;
+          newCoins += 20;
+          newXp += 10;
+        }
+
+        while (newXp >= newMaxXp) {
+          newXp -= newMaxXp;
+          newLevel++;
+          newMaxXp = newLevel * 100;
+          newCoins += 50;
+        }
+
+        transaction.update(userDocRef, {
+          'gamesPlayed': newGamesPlayed,
+          'wins': newWins,
+          'losses': newLosses,
+          'coins': newCoins,
+          'gems': newGems,
+          'xp': newXp,
+          'level': newLevel,
+          'maxXp': newMaxXp,
+        });
+      });
+    } catch (e) {
+      print('Error updating player stats: $e');
+    }
+  }
+
+  void _updateStatsForWinnerAndLosers(GameRoom room, String winnerUid) {
+    for (final p in room.players) {
+      if (!p.uid.startsWith('computer_')) {
+        _updateStatsForPlayer(p.uid, won: p.uid == winnerUid);
+      }
+    }
   }
 }

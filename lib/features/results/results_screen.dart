@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:go_router/go_router.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../app/theme.dart';
 import '../../core/widgets/index.dart';
+import '../../services/auth_service.dart';
 
 /// Results screen showing victory/defeat and rewards.
 class ResultsScreen extends StatefulWidget {
@@ -20,6 +22,7 @@ class ResultsScreen extends StatefulWidget {
 class _ResultsScreenState extends State<ResultsScreen>
     with TickerProviderStateMixin {
   late AnimationController _popController;
+  bool _hasAwarded = false;
 
   @override
   void initState() {
@@ -28,6 +31,55 @@ class _ResultsScreenState extends State<ResultsScreen>
       duration: const Duration(milliseconds: 600),
       vsync: this,
     )..forward();
+    _applyMatchRewards();
+  }
+
+  Future<void> _applyMatchRewards() async {
+    if (_hasAwarded) return;
+    _hasAwarded = true;
+
+    final user = AuthService().currentUser;
+    if (user == null) return;
+
+    try {
+      final userRef = FirebaseFirestore.instance.collection('users').doc(user.uid);
+      final doc = await userRef.get();
+      if (!doc.exists) return;
+
+      final data = doc.data() ?? {};
+      final currentCoins = (data['coins'] as num?)?.toInt() ?? 500;
+      final currentGems = (data['gems'] as num?)?.toInt() ?? 10;
+      final currentXp = (data['xp'] as num?)?.toInt() ?? 0;
+      final currentLevel = (data['level'] as num?)?.toInt() ?? 1;
+      final maxXp = (data['maxXp'] as num?)?.toInt() ?? 100;
+
+      final addCoins = widget.isVictory ? 250 : 50;
+      final addGems = widget.isVictory ? 15 : 2;
+      final addXp = widget.isVictory ? 50 : 15;
+
+      int newXp = currentXp + addXp;
+      int newLevel = currentLevel;
+      int newMaxXp = maxXp;
+
+      if (newXp >= newMaxXp) {
+        newLevel += 1;
+        newXp -= newMaxXp;
+        newMaxXp = (newMaxXp * 1.5).round();
+      }
+
+      await userRef.update({
+        'coins': currentCoins + addCoins,
+        'gems': currentGems + addGems,
+        'xp': newXp,
+        'level': newLevel,
+        'maxXp': newMaxXp,
+        'gamesPlayed': FieldValue.increment(1),
+        'wins': widget.isVictory ? FieldValue.increment(1) : FieldValue.increment(0),
+        'losses': widget.isVictory ? FieldValue.increment(0) : FieldValue.increment(1),
+      });
+    } catch (e) {
+      debugPrint('Error applying match rewards: $e');
+    }
   }
 
   @override

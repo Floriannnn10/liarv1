@@ -1,5 +1,7 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:google_sign_in/google_sign_in.dart';
+import 'package:sign_in_with_apple/sign_in_with_apple.dart';
 
 /// Centralized Firebase Auth + Firestore service for LIAR.
 class AuthService {
@@ -66,6 +68,12 @@ class AuthService {
       'losses': 0,
       'gamesPlayed': 0,
       'avatarUrl': '',
+      'unlockedItems': ['Classic Dark Theme', 'Classic Cards', 'Purple Spade Back'],
+      'equippedTheme': 'Classic Dark Theme',
+      'equippedCards': 'Classic Cards',
+      'equippedBack': 'Purple Spade Back',
+      'isOnline': true,
+      'status': 'Lobby',
       'createdAt': FieldValue.serverTimestamp(),
       'lastSeen': FieldValue.serverTimestamp(),
     });
@@ -83,17 +91,111 @@ class AuthService {
       email: email,
       password: password,
     );
-    // Update last seen
+    // Update last seen and set online status
     await _db.collection('users').doc(cred.user!.uid).update({
       'lastSeen': FieldValue.serverTimestamp(),
+      'isOnline': true,
+      'status': 'Lobby',
     });
+    await ensureUserProfileExists();
+    return cred;
+  }
+
+  // ── Google Sign-In ─────────────────────────────────────────────────────────
+
+  Future<UserCredential?> signInWithGoogle() async {
+    final GoogleSignIn googleSignIn = GoogleSignIn();
+    final GoogleSignInAccount? googleUser = await googleSignIn.signIn();
+
+    if (googleUser == null) return null; // Cancelled by user
+
+    final GoogleSignInAuthentication googleAuth =
+        await googleUser.authentication;
+
+    final OAuthCredential credential = GoogleAuthProvider.credential(
+      accessToken: googleAuth.accessToken,
+      idToken: googleAuth.idToken,
+    );
+
+    final cred = await _auth.signInWithCredential(credential);
+    await ensureUserProfileExists();
+    return cred;
+  }
+
+  // ── Apple Sign-In ──────────────────────────────────────────────────────────
+
+  Future<UserCredential?> signInWithApple() async {
+    final appleCredential = await SignInWithApple.getAppleIDCredential(
+      scopes: [
+        AppleIDAuthorizationScopes.email,
+        AppleIDAuthorizationScopes.fullName,
+      ],
+    );
+
+    final OAuthCredential credential = OAuthProvider('apple.com').credential(
+      idToken: appleCredential.identityToken,
+      accessToken: appleCredential.authorizationCode,
+    );
+
+    final cred = await _auth.signInWithCredential(credential);
     await ensureUserProfileExists();
     return cred;
   }
 
   // ── Logout ──────────────────────────────────────────────────────────────────
 
-  Future<void> logout() => _auth.signOut();
+  Future<void> logout() async {
+    final uid = _auth.currentUser?.uid;
+    if (uid != null) {
+      try {
+        await _db.collection('users').doc(uid).update({
+          'isOnline': false,
+          'status': 'Offline',
+        });
+      } catch (_) {}
+    }
+    await _auth.signOut();
+  }
+
+  // ── Account Deletion ────────────────────────────────────────────────────────
+
+  /// Permanently deletes the current user's profile, data, friendships, and Firebase Auth account.
+  /// Complies with Apple App Store Guideline 5.1.1(v) & Google Play Account Deletion Policy.
+  Future<void> deleteAccount() async {
+    final user = _auth.currentUser;
+    if (user == null) throw Exception('No user logged in.');
+
+    final uid = user.uid;
+
+    // 1. Delete user profile document in Firestore
+    try {
+      await _db.collection('users').doc(uid).delete();
+    } catch (e) {
+      // Continue even if Firestore doc fails or doesn't exist
+    }
+
+    // 2. Delete friendships involving this user
+    try {
+      final friendshipsQuery = await _db
+          .collection('friendships')
+          .where('users', arrayContains: uid)
+          .get();
+      for (final doc in friendshipsQuery.docs) {
+        await doc.reference.delete();
+      }
+    } catch (_) {}
+
+    // 3. Delete Firebase Auth user
+    try {
+      await user.delete();
+    } on FirebaseAuthException catch (e) {
+      if (e.code == 'requires-recent-login') {
+        throw Exception(
+            'For security, please log out and log back in before deleting your account.');
+      }
+      rethrow;
+    }
+  }
 
   // ── User profile ────────────────────────────────────────────────────────────
 
@@ -121,6 +223,12 @@ class AuthService {
         'losses': 0,
         'gamesPlayed': 0,
         'avatarUrl': '',
+        'unlockedItems': ['Classic Dark Theme', 'Classic Cards', 'Purple Spade Back'],
+        'equippedTheme': 'Classic Dark Theme',
+        'equippedCards': 'Classic Cards',
+        'equippedBack': 'Purple Spade Back',
+        'isOnline': true,
+        'status': 'Lobby',
         'createdAt': FieldValue.serverTimestamp(),
         'lastSeen': FieldValue.serverTimestamp(),
       });

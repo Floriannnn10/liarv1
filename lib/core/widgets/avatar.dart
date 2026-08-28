@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import '../../app/theme.dart';
 
@@ -26,6 +27,22 @@ class Avatar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    ImageProvider? memoryImageProvider;
+    bool isCustomImage = false;
+
+    if (initials != null && initials!.startsWith('data:image/') && initials!.contains('base64,')) {
+      try {
+        final base64Str = initials!.split('base64,')[1];
+        final bytes = base64Decode(base64Str.trim());
+        memoryImageProvider = MemoryImage(bytes);
+        isCustomImage = true;
+      } catch (e) {
+        // ignore
+      }
+    }
+
+    final hasImage = (imagePath != null && imagePath!.isNotEmpty) || isCustomImage;
+
     return Stack(
       alignment: Alignment.center,
       children: [
@@ -61,16 +78,18 @@ class Avatar extends StatelessWidget {
                   : AppColors.accentHighlight.withOpacity(0.3),
               width: 2,
             ),
-            image: (imagePath != null && imagePath!.isNotEmpty)
+            image: hasImage
                 ? DecorationImage(
-                    image: imagePath!.startsWith('http')
-                        ? NetworkImage(imagePath!) as ImageProvider
-                        : AssetImage(imagePath!) as ImageProvider,
+                    image: isCustomImage
+                        ? memoryImageProvider!
+                        : (imagePath!.startsWith('http')
+                            ? NetworkImage(imagePath!) as ImageProvider
+                            : AssetImage(imagePath!) as ImageProvider),
                     fit: BoxFit.cover,
                   )
                 : null,
           ),
-          child: (imagePath == null || imagePath!.isEmpty)
+          child: !hasImage
               ? Center(
                   child: Text(
                     initials ?? 'P',

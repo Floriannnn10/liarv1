@@ -4,6 +4,7 @@ import 'app/theme.dart';
 import 'app/router.dart';
 import 'firebase_options.dart';
 import 'services/audio_service.dart';
+import 'services/purchase_service.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -11,6 +12,7 @@ void main() async {
     options: DefaultFirebaseOptions.currentPlatform,
   );
   await AudioService().initialize();
+  await PurchaseService().initialize();
   runApp(const MyApp());
 }
 

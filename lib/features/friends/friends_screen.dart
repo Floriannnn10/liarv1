@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import '../../app/theme.dart';
 import '../../core/widgets/index.dart';
 import '../../services/audio_service.dart';
+import '../../services/friends_service.dart';
 
 /// Friends screen with search, online/all/requests tabs, and messaging.
 class FriendsScreen extends StatefulWidget {
@@ -18,6 +19,7 @@ class _FriendsScreenState extends State<FriendsScreen>
   late TabController _tabController;
   final _searchController = TextEditingController();
   int _selectedNavIndex = 1;
+  bool _isAddingFriend = false;
 
   @override
   void initState() {
@@ -35,12 +37,6 @@ class _FriendsScreenState extends State<FriendsScreen>
 
   @override
   Widget build(BuildContext context) {
-    final friends = [
-      {'name': 'Nova', 'isOnline': true, 'status': 'In Game'},
-      {'name': 'Alex', 'isOnline': true, 'status': 'Playing'},
-      {'name': 'Zayn', 'isOnline': false, 'status': 'Offline'},
-    ];
-
     return Scaffold(
       backgroundColor: AppColors.bgPrimary,
       body: Stack(
@@ -65,21 +61,45 @@ class _FriendsScreenState extends State<FriendsScreen>
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 24),
                   child: GlassCard(
-                    child: TextField(
-                      controller: _searchController,
-                      style: Theme.of(context).textTheme.bodyMedium,
-                      decoration: InputDecoration(
-                        hintText: 'Search friends...',
-                        hintStyle: Theme.of(context)
-                            .textTheme
-                            .bodySmall
-                            ?.copyWith(color: AppColors.textSecondary),
-                        border: InputBorder.none,
-                        prefixIcon: const Icon(
-                          LucideIcons.search,
-                          color: AppColors.textSecondary,
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: _searchController,
+                            style: Theme.of(context).textTheme.bodyMedium,
+                            decoration: InputDecoration(
+                              hintText: 'Enter username to add...',
+                              hintStyle: Theme.of(context)
+                                  .textTheme
+                                  .bodySmall
+                                  ?.copyWith(color: AppColors.textSecondary),
+                              border: InputBorder.none,
+                              prefixIcon: const Icon(
+                                LucideIcons.search,
+                                color: AppColors.textSecondary,
+                              ),
+                            ),
+                            onSubmitted: (_) => _handleAddFriend(),
+                          ),
                         ),
-                      ),
+                        if (_isAddingFriend)
+                          const Padding(
+                            padding: EdgeInsets.only(right: 12),
+                            child: SizedBox(
+                              width: 20,
+                              height: 20,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            ),
+                          )
+                        else
+                          IconButton(
+                            icon: const Icon(
+                              LucideIcons.userPlus,
+                              color: AppColors.accentHighlight,
+                            ),
+                            onPressed: _handleAddFriend,
+                          ),
+                      ],
                     ),
                   ),
                 ),
@@ -98,9 +118,38 @@ class _FriendsScreenState extends State<FriendsScreen>
                   child: TabBarView(
                     controller: _tabController,
                     children: [
-                      _buildFriendsList(friends.where((f) => f['isOnline'] as bool).toList()),
-                      _buildFriendsList(friends),
-                      _buildRequestsList(),
+                      // ONLINE
+                      StreamBuilder<List<Map<String, dynamic>>>(
+                        stream: FriendsService().getFriendsStream(),
+                        builder: (context, snap) {
+                          if (!snap.hasData) {
+                            return const Center(child: CircularProgressIndicator());
+                          }
+                          final onlineFriends =
+                              snap.data!.where((f) => f['isOnline'] as bool).toList();
+                          return _buildFriendsList(onlineFriends);
+                        },
+                      ),
+                      // ALL
+                      StreamBuilder<List<Map<String, dynamic>>>(
+                        stream: FriendsService().getFriendsStream(),
+                        builder: (context, snap) {
+                          if (!snap.hasData) {
+                            return const Center(child: CircularProgressIndicator());
+                          }
+                          return _buildFriendsList(snap.data!);
+                        },
+                      ),
+                      // REQUESTS
+                      StreamBuilder<List<Map<String, dynamic>>>(
+                        stream: FriendsService().getIncomingRequestsStream(),
+                        builder: (context, snap) {
+                          if (!snap.hasData) {
+                            return const Center(child: CircularProgressIndicator());
+                          }
+                          return _buildRequestsList(snap.data!);
+                        },
+                      ),
                     ],
                   ),
                 ),
@@ -134,7 +183,42 @@ class _FriendsScreenState extends State<FriendsScreen>
     );
   }
 
+  Future<void> _handleAddFriend() async {
+    final query = _searchController.text.trim();
+    if (query.isEmpty) return;
+    setState(() => _isAddingFriend = true);
+    try {
+      await FriendsService().sendFriendRequest(query);
+      _searchController.clear();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Friend request sent to $query!')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(e.toString().replaceAll('Exception: ', '')),
+            backgroundColor: AppColors.dangerStart,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isAddingFriend = false);
+    }
+  }
+
   Widget _buildFriendsList(List<Map<String, dynamic>> friends) {
+    if (friends.isEmpty) {
+      return Center(
+        child: Text(
+          'No friends found',
+          style: TextStyle(color: AppColors.textSecondary, fontSize: 14),
+        ),
+      );
+    }
+
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(24, 0, 24, 100),
       child: Column(
@@ -142,6 +226,13 @@ class _FriendsScreenState extends State<FriendsScreen>
           friends.length,
           (index) {
             final friend = friends[index];
+            final String friendUid = friend['uid'] as String;
+            final String friendshipDocId = friend['friendshipDocId'] as String;
+            final String friendName = friend['name'] as String;
+            final bool isOnline = friend['isOnline'] as bool;
+            final String status = friend['status'] as String;
+            final String avatarUrl = friend['avatarUrl'] as String;
+
             return Padding(
               padding: const EdgeInsets.only(bottom: 12),
               child: GlassCard(
@@ -149,8 +240,9 @@ class _FriendsScreenState extends State<FriendsScreen>
                   children: [
                     Avatar(
                       size: AppSizes.avatarMedium,
-                      isOnline: friend['isOnline'] as bool,
-                      showGradientRing: friend['isOnline'] as bool,
+                      isOnline: isOnline,
+                      showGradientRing: isOnline,
+                      initials: avatarUrl.isNotEmpty ? avatarUrl : friendName[0].toUpperCase(),
                     ),
                     const SizedBox(width: 16),
                     Expanded(
@@ -158,30 +250,41 @@ class _FriendsScreenState extends State<FriendsScreen>
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            friend['name'] as String,
+                            friendName,
                             style: Theme.of(context)
                                 .textTheme
                                 .titleMedium
                                 ?.copyWith(fontWeight: FontWeight.w700),
                           ),
                           Text(
-                            friend['status'] as String,
+                            isOnline ? status : 'Offline',
                             style: Theme.of(context)
                                 .textTheme
                                 .bodySmall
                                 ?.copyWith(
-                                  color: AppColors.textSecondary,
+                                  color: isOnline ? AppColors.success : AppColors.textSecondary,
+                                  fontWeight: isOnline ? FontWeight.bold : FontWeight.normal,
                                 ),
                           ),
                         ],
                       ),
                     ),
+                    // Action Buttons (Message & Delete)
                     GlassIconButton(
-                      icon: LucideIcons.messageCircle,
+                      icon: LucideIcons.messageSquare,
                       size: 40,
                       onPressed: () {
-                        // TODO: Open chat
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('Chat system coming soon!')),
+                        );
                       },
+                    ),
+                    const SizedBox(width: 8),
+                    GlassIconButton(
+                      icon: LucideIcons.trash2,
+                      size: 40,
+                      iconColor: AppColors.dangerStart,
+                      onPressed: () => _confirmRemoveFriend(friendName, friendshipDocId),
                     ),
                   ],
                 ),
@@ -193,11 +296,45 @@ class _FriendsScreenState extends State<FriendsScreen>
     );
   }
 
-  Widget _buildRequestsList() {
-    final requests = [
-      {'name': 'Player X', 'mutualFriends': 3},
-      {'name': 'Player Y', 'mutualFriends': 1},
-    ];
+  void _confirmRemoveFriend(String name, String friendshipDocId) {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.bgPrimary,
+        title: const Text('Remove Friend', style: TextStyle(color: Colors.white)),
+        content: Text('Are you sure you want to remove $name from your friends list?',
+            style: const TextStyle(color: Colors.white70)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('CANCEL', style: TextStyle(color: Colors.white70)),
+          ),
+          TextButton(
+            onPressed: () async {
+              Navigator.pop(ctx);
+              await FriendsService().removeFriendship(friendshipDocId);
+              if (mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text('$name removed.')),
+                );
+              }
+            },
+            child: const Text('REMOVE', style: TextStyle(color: AppColors.dangerStart, fontWeight: FontWeight.bold)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildRequestsList(List<Map<String, dynamic>> requests) {
+    if (requests.isEmpty) {
+      return Center(
+        child: Text(
+          'No pending requests',
+          style: TextStyle(color: AppColors.textSecondary, fontSize: 14),
+        ),
+      );
+    }
 
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(24, 0, 24, 100),
@@ -206,6 +343,10 @@ class _FriendsScreenState extends State<FriendsScreen>
           requests.length,
           (index) {
             final request = requests[index];
+            final String friendshipDocId = request['friendshipDocId'] as String;
+            final String name = request['name'] as String;
+            final String avatarUrl = request['avatarUrl'] as String;
+
             return Padding(
               padding: const EdgeInsets.only(bottom: 12),
               child: GlassCard(
@@ -214,6 +355,7 @@ class _FriendsScreenState extends State<FriendsScreen>
                     Avatar(
                       size: AppSizes.avatarMedium,
                       isOnline: false,
+                      initials: avatarUrl.isNotEmpty ? avatarUrl : name[0].toUpperCase(),
                     ),
                     const SizedBox(width: 16),
                     Expanded(
@@ -221,14 +363,14 @@ class _FriendsScreenState extends State<FriendsScreen>
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            request['name'] as String,
+                            name,
                             style: Theme.of(context)
                                 .textTheme
                                 .titleMedium
                                 ?.copyWith(fontWeight: FontWeight.w700),
                           ),
                           Text(
-                            '${request['mutualFriends']} mutual friends',
+                            'Wants to be your friend',
                             style: Theme.of(context)
                                 .textTheme
                                 .bodySmall
@@ -243,8 +385,13 @@ class _FriendsScreenState extends State<FriendsScreen>
                       icon: LucideIcons.check,
                       size: 40,
                       iconColor: AppColors.success,
-                      onPressed: () {
-                        // TODO: Accept request
+                      onPressed: () async {
+                        await FriendsService().acceptFriendRequest(friendshipDocId);
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text('Accepted friend request from $name!')),
+                          );
+                        }
                       },
                     ),
                     const SizedBox(width: 8),
@@ -252,8 +399,13 @@ class _FriendsScreenState extends State<FriendsScreen>
                       icon: LucideIcons.x,
                       size: 40,
                       iconColor: AppColors.dangerStart,
-                      onPressed: () {
-                        // TODO: Reject request
+                      onPressed: () async {
+                        await FriendsService().removeFriendship(friendshipDocId);
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text('Declined friend request from $name.')),
+                          );
+                        }
                       },
                     ),
                   ],

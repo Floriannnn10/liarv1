@@ -54,6 +54,7 @@ class _HomeScreenState extends State<HomeScreen>
               stream: AuthService().getUserProfileStream() ?? const Stream.empty(),
               builder: (context, snapshot) {
                 final userDoc = snapshot.data?.data();
+                final uid = userDoc?['uid'] ?? '';
                 final username = userDoc?['username'] ?? (AuthService().isGuest ? 'Guest' : 'Player');
                 final level = userDoc?['level'] ?? 1;
                 final xp = (userDoc?['xp'] ?? 0) as int;
@@ -63,6 +64,22 @@ class _HomeScreenState extends State<HomeScreen>
                 final xpProgress = maxXp > 0 ? (xp / maxXp).clamp(0.0, 1.0) : 0.0;
 
                 final firstLetter = username.isNotEmpty ? username[0].toUpperCase() : 'P';
+
+                // Check daily reward eligibility
+                final lastClaim = (userDoc?['lastDailyClaimed'] as Timestamp?)?.toDate();
+                final now = DateTime.now();
+                bool canClaimDaily = false;
+                if (!AuthService().isGuest && uid.isNotEmpty) {
+                  if (lastClaim == null) {
+                    canClaimDaily = true;
+                  } else {
+                    final lastClaimDate = DateTime(lastClaim.year, lastClaim.month, lastClaim.day);
+                    final todayDate = DateTime(now.year, now.month, now.day);
+                    if (todayDate.isAfter(lastClaimDate)) {
+                      canClaimDaily = true;
+                    }
+                  }
+                }
 
                 return Column(
                   children: [
@@ -80,7 +97,7 @@ class _HomeScreenState extends State<HomeScreen>
                           Positioned(
                             left: 0,
                             child: GestureDetector(
-                              onTap: () => context.go('/profile'),
+                              onTap: () => context.go(AuthService().isGuest ? '/auth' : '/profile'),
                               child: Container(
                                 width: 44,
                                 height: 44,
@@ -182,12 +199,14 @@ class _HomeScreenState extends State<HomeScreen>
                                 children: [
                                   // Player info card
                                   _buildPlayerCard(
+                                    uid: uid,
                                     username: username,
                                     level: level,
                                     xpProgress: xpProgress,
                                     coins: coins,
                                     gems: gems,
                                     firstLetter: firstLetter,
+                                    canClaimDaily: canClaimDaily,
                                   ),
                                   const SizedBox(height: 20),
 
@@ -210,10 +229,18 @@ class _HomeScreenState extends State<HomeScreen>
                                   const SizedBox(height: 14),
                                   _buildMenuButton(
                                     icon: LucideIcons.bot,
-                                    title: 'PLAY VS COMPUTER',
-                                    subtitle: 'Train your bluffing skills against the computer',
+                                    title: 'PLAY VS CPU',
+                                    subtitle: 'Train your bluffing skills against the CPU',
                                     isActive: true,
                                     onTap: () => context.go('/gameplay'),
+                                  ),
+                                  const SizedBox(height: 14),
+                                  _buildMenuButton(
+                                    icon: LucideIcons.trophy,
+                                    title: 'TOURNAMENT',
+                                    subtitle: 'Play tournaments, level up skills & earn rewards',
+                                    isActive: true,
+                                    onTap: () => _showTournamentDialog(context),
                                   ),
                                 ],
                               ),
@@ -235,17 +262,68 @@ class _HomeScreenState extends State<HomeScreen>
     );
   }
 
-
+  Future<void> _claimDailyReward(BuildContext context, String uid, int currentCoins, int currentGems) async {
+    try {
+      await FirebaseFirestore.instance.collection('users').doc(uid).update({
+        'coins': currentCoins + 150,
+        'gems': currentGems + 3,
+        'lastDailyClaimed': FieldValue.serverTimestamp(),
+      });
+      if (mounted) {
+        showDialog(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            backgroundColor: const Color(0xFF0F0B21).withOpacity(0.95),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(24),
+              side: BorderSide(color: AppColors.glassBorder),
+            ),
+            title: Row(
+              children: [
+                const Icon(LucideIcons.gift, color: AppColors.gold, size: 24),
+                const SizedBox(width: 10),
+                Text(
+                  'DAILY REWARD CLAIMED',
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w900,
+                        color: Colors.white,
+                      ),
+                ),
+              ],
+            ),
+            content: const Text(
+              'You claimed your daily reward and received:\n\n• 150 Coins 🪙\n• 3 Gems 💎\n\nCome back tomorrow for more rewards!',
+              style: TextStyle(color: Colors.white70, fontSize: 13, height: 1.5),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('AWESOME', style: TextStyle(color: AppColors.accentHighlight, fontWeight: FontWeight.bold)),
+              ),
+            ],
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Error claiming daily reward: $e')),
+        );
+      }
+    }
+  }
 
   // ─── Player info card ───────────────────────────────────────────────────────
 
   Widget _buildPlayerCard({
+    required String uid,
     required String username,
     required int level,
     required double xpProgress,
     required int coins,
     required int gems,
     required String firstLetter,
+    required bool canClaimDaily,
   }) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
@@ -315,6 +393,41 @@ class _HomeScreenState extends State<HomeScreen>
                           AppColors.accentHighlight),
                     ),
                   ),
+                if (canClaimDaily) ...[
+                  const SizedBox(height: 8),
+                  GestureDetector(
+                    onTap: () => _claimDailyReward(context, uid, coins, gems),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                      decoration: BoxDecoration(
+                        gradient: AppGradients.primaryGradient,
+                        borderRadius: BorderRadius.circular(12),
+                        boxShadow: [
+                          BoxShadow(
+                            color: AppColors.accentStart.withOpacity(0.35),
+                            blurRadius: 6,
+                          ),
+                        ],
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(LucideIcons.gift, color: Colors.white, size: 14),
+                          SizedBox(width: 6),
+                          Text(
+                            'CLAIM DAILY REWARD',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 10,
+                              fontWeight: FontWeight.bold,
+                              letterSpacing: 0.5,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
@@ -492,6 +605,127 @@ class _HomeScreenState extends State<HomeScreen>
           painter: _NebulaBgPainter(_bgController.value),
         );
       },
+    );
+  }
+
+  void _showTournamentDialog(BuildContext context) {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF0F0B21).withOpacity(0.95),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(24),
+          side: BorderSide(color: AppColors.glassBorder),
+        ),
+        title: Row(
+          children: [
+            const Icon(LucideIcons.trophy, color: AppColors.gold, size: 24),
+            const SizedBox(width: 10),
+            Text(
+              'TOURNAMENTS',
+              style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: 1,
+                  ),
+            ),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Join global tournaments, boost your competence rank, and earn exclusive card backs & titles!',
+              style: TextStyle(color: Colors.white70, fontSize: 13, height: 1.4),
+            ),
+            const SizedBox(height: 20),
+            _buildTournamentCard(
+              title: "Liar's Masters Cup",
+              reward: '5,000 Coins + Gold Spade Badge',
+              status: 'Starts in 1h 45m',
+              participants: '124 / 256',
+            ),
+            const SizedBox(height: 12),
+            _buildTournamentCard(
+              title: "Bluffing Beginner Arena",
+              reward: '1,000 Coins + Skill XP Boost',
+              status: 'Registering Open',
+              participants: '48 / 64',
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('CLOSE', style: TextStyle(color: AppColors.accentHighlight, fontWeight: FontWeight.bold)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTournamentCard({
+    required String title,
+    required String reward,
+    required String status,
+    required String participants,
+  }) {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: Colors.white.withOpacity(0.08)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                title,
+                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: AppColors.accentStart.withOpacity(0.2),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  status,
+                  style: TextStyle(color: AppColors.accentHighlight, fontSize: 10, fontWeight: FontWeight.bold),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              const Icon(LucideIcons.gift, color: AppColors.gold, size: 12),
+              const SizedBox(width: 4),
+              Expanded(
+                child: Text(
+                  'Reward: $reward',
+                  style: const TextStyle(color: Colors.white70, fontSize: 11),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Row(
+            children: [
+              const Icon(LucideIcons.users, color: Colors.white60, size: 12),
+              const SizedBox(width: 4),
+              Text(
+                'Registered: $participants',
+                style: const TextStyle(color: Colors.white60, fontSize: 11),
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }

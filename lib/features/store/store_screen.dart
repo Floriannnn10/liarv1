@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:go_router/go_router.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../app/theme.dart';
 import '../../core/widgets/index.dart';
 import '../../models/game_models.dart';
-
 import '../../services/audio_service.dart';
+import '../../services/auth_service.dart';
+import '../../services/shop_service.dart';
+import '../../services/purchase_service.dart';
 
 /// Store screen for purchasing items with coins/gems, featuring a premium gaming layout.
 class StoreScreen extends StatefulWidget {
@@ -18,8 +21,9 @@ class StoreScreen extends StatefulWidget {
 class _StoreScreenState extends State<StoreScreen> {
   int _selectedNavIndex = 2;
   String _selectedCategory = 'all';
+  bool _isPurchasingGems = false;
 
-  final categories = ['all', 'themes', 'cards', 'emojis', 'cosmetics'];
+  final categories = ['all', 'gems', 'themes', 'cards', 'emojis', 'cosmetics'];
 
   final storeItems = [
     {
@@ -85,172 +89,288 @@ class _StoreScreenState extends State<StoreScreen> {
         ? storeItems
         : storeItems.where((item) => item['category'] == _selectedCategory).toList();
 
-    return Scaffold(
-      backgroundColor: AppColors.bgPrimary,
-      body: Stack(
-        children: [
-          // Nebula background
-          Positioned.fill(
-            child: _buildNebulaBackground(),
-          ),
-          // Main content
-          SafeArea(
-            child: Column(
-              children: [
-                // Header with currency display
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        'STORE',
-                        style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                              fontWeight: FontWeight.w900,
-                              letterSpacing: 1.5,
-                            ),
-                      ),
-                      // Currency capsules
-                      Row(
+    return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+      stream: AuthService().getUserProfileStream(),
+      builder: (context, profileSnap) {
+        if (!profileSnap.hasData) {
+          return const Scaffold(
+            backgroundColor: AppColors.bgPrimary,
+            body: Center(child: CircularProgressIndicator()),
+          );
+        }
+
+        final profileData = profileSnap.data?.data() ?? {};
+        final int userCoins = profileData['coins'] as int? ?? 0;
+        final int userGems = profileData['gems'] as int? ?? 0;
+        final List<String> unlockedItems = List<String>.from(profileData['unlockedItems'] as List<dynamic>? ?? []);
+
+        final String equippedTheme = profileData['equippedTheme'] as String? ?? 'Classic Dark Theme';
+        final String equippedCards = profileData['equippedCards'] as String? ?? 'Classic Cards';
+        final String equippedEmoji = profileData['equippedEmoji'] as String? ?? '';
+        final String equippedBack = profileData['equippedBack'] as String? ?? 'Purple Spade Back';
+
+        return Scaffold(
+          backgroundColor: AppColors.bgPrimary,
+          body: Stack(
+            children: [
+              // Nebula background
+              Positioned.fill(
+                child: _buildNebulaBackground(),
+              ),
+              // Main content
+              SafeArea(
+                child: Column(
+                  children: [
+                    // Header with currency display
+                    // Header with currency display & Restore Purchases button
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          _buildCurrencyCapsule(
-                            icon: LucideIcons.coins,
-                            value: '1,450',
-                            color: AppColors.gold,
-                            glowColor: AppColors.goldGlow,
-                          ),
-                          const SizedBox(width: 10),
-                          _buildCurrencyCapsule(
-                            icon: LucideIcons.gem,
-                            value: '38',
-                            color: AppColors.cyan,
-                            glowColor: AppColors.cyan,
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-
-                // Category scrollable tabs
-                SizedBox(
-                  height: 50,
-                  child: SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    padding: const EdgeInsets.symmetric(horizontal: 24),
-                    child: Row(
-                      children: List.generate(
-                        categories.length,
-                        (index) {
-                          final category = categories[index];
-                          final isSelected = _selectedCategory == category;
-
-                          return Padding(
-                            padding: const EdgeInsets.only(right: 10),
-                            child: GestureDetector(
-                              onTap: () => setState(() => _selectedCategory = category),
-                              child: AnimatedContainer(
-                                duration: const Duration(milliseconds: 200),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 18,
-                                  vertical: 10,
-                                ),
-                                decoration: BoxDecoration(
-                                  gradient: isSelected
-                                      ? AppGradients.primaryGradient
-                                      : null,
-                                  color: isSelected
-                                      ? null
-                                      : AppColors.surface.withOpacity(0.6),
-                                  border: Border.all(
-                                    color: isSelected
-                                        ? AppColors.accentHighlight
-                                        : AppColors.glassBorder,
-                                    width: isSelected ? 1.5 : 1,
+                          Row(
+                            children: [
+                              Text(
+                                'STORE',
+                                style: Theme.of(context).textTheme.headlineMedium?.copyWith(
+                                      fontWeight: FontWeight.w900,
+                                      letterSpacing: 1.5,
+                                    ),
+                              ),
+                              const SizedBox(width: 12),
+                              // Restore Purchases Button (Mandatory for Apple App Store Review Guideline 3.1.1)
+                              GestureDetector(
+                                onTap: () async {
+                                  try {
+                                    await PurchaseService().restorePurchases();
+                                    if (mounted) {
+                                      ScaffoldMessenger.of(context).showSnackBar(
+                                        const SnackBar(
+                                          content: Text('Restauration des achats effectuée.'),
+                                          backgroundColor: Color(0xFF10B981),
+                                        ),
+                                      );
+                                    }
+                                  } catch (e) {
+                                    if (mounted) {
+                                      ScaffoldMessenger.of(context).showSnackBar(
+                                        SnackBar(
+                                          content: Text('Erreur de restauration: $e'),
+                                          backgroundColor: const Color(0xFFEF4444),
+                                        ),
+                                      );
+                                    }
+                                  }
+                                },
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.surface,
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: Border.all(color: AppColors.glassBorder),
                                   ),
-                                  borderRadius: BorderRadius.circular(14),
-                                  boxShadow: isSelected
-                                      ? [
-                                          BoxShadow(
-                                            color: AppColors.accentEnd.withOpacity(0.3),
-                                            blurRadius: 10,
-                                            offset: const Offset(0, 4),
-                                          )
-                                        ]
-                                      : null,
-                                ),
-                                child: Text(
-                                  category.toUpperCase(),
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
-                                    color: isSelected
-                                        ? AppColors.textPrimary
-                                        : AppColors.textSecondary,
-                                    letterSpacing: 1.0,
+                                  child: Row(
+                                    children: [
+                                      const Icon(LucideIcons.refreshCw, size: 12, color: AppColors.textSecondary),
+                                      const SizedBox(width: 4),
+                                      Text(
+                                        'RESTORE',
+                                        style: TextStyle(
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.w700,
+                                          color: AppColors.textSecondary,
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ),
                               ),
-                            ),
-                          );
-                        },
+                            ],
+                          ),
+                          // Currency capsules
+                          Row(
+                            children: [
+                              _buildCurrencyCapsule(
+                                icon: LucideIcons.coins,
+                                value: '$userCoins',
+                                color: AppColors.gold,
+                                glowColor: AppColors.goldGlow,
+                              ),
+                              const SizedBox(width: 10),
+                              _buildCurrencyCapsule(
+                                icon: LucideIcons.gem,
+                                value: '$userGems',
+                                color: AppColors.cyan,
+                                glowColor: AppColors.cyan,
+                              ),
+                            ],
+                          ),
+                        ],
                       ),
                     ),
-                  ),
-                ),
-                const SizedBox(height: 24),
 
-                // Items grid
-                Expanded(
-                  child: GridView.builder(
-                    padding: const EdgeInsets.fromLTRB(24, 0, 24, 96),
-                    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: 2,
-                      childAspectRatio: 0.72,
-                      crossAxisSpacing: 14,
-                      mainAxisSpacing: 14,
+                    // Category scrollable tabs
+                    SizedBox(
+                      height: 50,
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        padding: const EdgeInsets.symmetric(horizontal: 24),
+                        child: Row(
+                          children: List.generate(
+                            categories.length,
+                            (index) {
+                              final category = categories[index];
+                              final isSelected = _selectedCategory == category;
+
+                              return Padding(
+                                padding: const EdgeInsets.only(right: 10),
+                                child: GestureDetector(
+                                  onTap: () => setState(() => _selectedCategory = category),
+                                  child: AnimatedContainer(
+                                    duration: const Duration(milliseconds: 200),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 18,
+                                      vertical: 10,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      gradient: isSelected
+                                          ? AppGradients.primaryGradient
+                                          : null,
+                                      color: isSelected
+                                          ? null
+                                          : AppColors.surface.withOpacity(0.6),
+                                      border: Border.all(
+                                        color: isSelected
+                                            ? AppColors.accentHighlight
+                                            : AppColors.glassBorder,
+                                        width: isSelected ? 1.5 : 1,
+                                      ),
+                                      borderRadius: BorderRadius.circular(14),
+                                      boxShadow: isSelected
+                                          ? [
+                                              BoxShadow(
+                                                color: AppColors.accentEnd.withOpacity(0.3),
+                                                blurRadius: 10,
+                                                offset: const Offset(0, 4),
+                                              )
+                                            ]
+                                          : null,
+                                    ),
+                                    child: Text(
+                                      category.toUpperCase(),
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
+                                        color: isSelected
+                                            ? AppColors.textPrimary
+                                            : AppColors.textSecondary,
+                                        letterSpacing: 1.0,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                        ),
+                      ),
                     ),
-                    itemCount: filteredItems.length,
-                    itemBuilder: (context, index) {
-                      final item = filteredItems[index];
-                      return _buildStoreItemCard(
-                        name: item['name'] as String,
-                        category: item['category'] as String,
-                        price: item['price'] as int,
-                        currency: item['currency'] as String,
-                        rarity: item['rarity'] as Rarity,
-                        desc: item['desc'] as String,
-                      );
-                    },
-                  ),
+                    const SizedBox(height: 16),
+
+                    // Store content view: Gem packs or Store items grid
+                    Expanded(
+                      child: SingleChildScrollView(
+                        padding: const EdgeInsets.fromLTRB(24, 0, 24, 96),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            if (_selectedCategory == 'all' || _selectedCategory == 'gems') ...[
+                              _buildGemPacksSection(context),
+                              const SizedBox(height: 24),
+                            ],
+                            if (_selectedCategory != 'gems') ...[
+                              Text(
+                                'SKINS & COSMÉTIQUES',
+                                style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                                      fontWeight: FontWeight.w800,
+                                      letterSpacing: 1.2,
+                                      color: AppColors.textSecondary,
+                                    ),
+                              ),
+                              const SizedBox(height: 12),
+                              GridView.builder(
+                                shrinkWrap: true,
+                                physics: const NeverScrollableScrollPhysics(),
+                                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                                  crossAxisCount: 2,
+                                  childAspectRatio: 0.72,
+                                  crossAxisSpacing: 14,
+                                  mainAxisSpacing: 14,
+                                ),
+                                itemCount: filteredItems.length,
+                                itemBuilder: (context, index) {
+                                  final item = filteredItems[index];
+                                  final String name = item['name'] as String;
+                                  final String category = item['category'] as String;
+                                  final bool isUnlocked = unlockedItems.contains(name);
+
+                                  bool isEquipped = false;
+                                  if (category == 'themes') {
+                                    isEquipped = equippedTheme == name;
+                                  } else if (category == 'cards') {
+                                    isEquipped = equippedCards == name;
+                                  } else if (category == 'emojis') {
+                                    isEquipped = equippedEmoji == name;
+                                  } else {
+                                    isEquipped = equippedBack == name;
+                                  }
+
+                                  return _buildStoreItemCard(
+                                    name: name,
+                                    category: category,
+                                    price: item['price'] as int,
+                                    currency: item['currency'] as String,
+                                    rarity: item['rarity'] as Rarity,
+                                    desc: item['desc'] as String,
+                                    isUnlocked: isUnlocked,
+                                    isEquipped: isEquipped,
+                                  );
+                                },
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-              ],
-            ),
+              ),
+              // Bottom navigation
+              BottomNav(
+                currentIndex: _selectedNavIndex,
+                onTap: (index) {
+                  if (index == _selectedNavIndex) return;
+                  setState(() => _selectedNavIndex = index);
+                  switch (index) {
+                    case 0:
+                      context.go('/home');
+                      break;
+                    case 1:
+                      context.go('/friends');
+                      break;
+                    case 2:
+                      context.go('/store');
+                      break;
+                    case 3:
+                      context.go('/profile');
+                      break;
+                  }
+                },
+              ),
+            ],
           ),
-          // Bottom navigation
-          BottomNav(
-            currentIndex: _selectedNavIndex,
-            onTap: (index) {
-              if (index == _selectedNavIndex) return;
-              setState(() => _selectedNavIndex = index);
-              switch (index) {
-                case 0:
-                  context.go('/home');
-                  break;
-                case 1:
-                  context.go('/friends');
-                  break;
-                case 2:
-                  context.go('/store');
-                  break;
-                case 3:
-                  context.go('/profile');
-                  break;
-              }
-            },
-          ),
-        ],
-      ),
+        );
+      },
     );
   }
 
@@ -307,6 +427,8 @@ class _StoreScreenState extends State<StoreScreen> {
     required String currency,
     required Rarity rarity,
     required String desc,
+    required bool isUnlocked,
+    required bool isEquipped,
   }) {
     final currencyColor = currency == 'coins' ? AppColors.gold : AppColors.cyan;
     final currencyIcon = currency == 'coins' ? LucideIcons.coins : LucideIcons.gem;
@@ -319,135 +441,165 @@ class _StoreScreenState extends State<StoreScreen> {
                 ? AppColors.rarityRare
                 : AppColors.rarityCommon;
 
-    return GestureDetector(
-      onTap: () => _showPurchaseDialog(
-        name: name,
-        category: category,
-        price: price,
-        currency: currency,
-        rarity: rarity,
-        desc: desc,
-        rarityColor: rarityColor,
-        currencyColor: currencyColor,
-        currencyIcon: currencyIcon,
-      ),
-      child: Container(
-        decoration: BoxDecoration(
-          color: AppColors.bgSecondary.withOpacity(0.4),
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(
-            color: rarityColor.withOpacity(rarity == Rarity.legendary || rarity == Rarity.epic ? 0.4 : 0.15),
-            width: rarity == Rarity.legendary || rarity == Rarity.epic ? 1.8 : 1.2,
-          ),
-          boxShadow: [
-            if (rarity == Rarity.legendary)
-              BoxShadow(
-                color: AppColors.rarityLegendary.withOpacity(0.06),
-                blurRadius: 12,
-                spreadRadius: 1,
-              ),
-            if (rarity == Rarity.epic)
-              BoxShadow(
-                color: AppColors.rarityEpic.withOpacity(0.06),
-                blurRadius: 12,
-                spreadRadius: 1,
-              ),
-          ],
+    return Container(
+      decoration: BoxDecoration(
+        color: AppColors.bgSecondary.withOpacity(0.4),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: rarityColor.withOpacity(rarity == Rarity.legendary || rarity == Rarity.epic ? 0.4 : 0.15),
+          width: rarity == Rarity.legendary || rarity == Rarity.epic ? 1.8 : 1.2,
         ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Preview card background
-            Expanded(
-              child: Container(
-                margin: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(16),
-                  color: AppColors.bgPrimary.withOpacity(0.5),
-                ),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(16),
-                  child: Center(
-                    child: _buildItemPreview(name, category, rarityColor),
-                  ),
+        boxShadow: [
+          if (rarity == Rarity.legendary)
+            BoxShadow(
+              color: AppColors.rarityLegendary.withOpacity(0.06),
+              blurRadius: 12,
+              spreadRadius: 1,
+            ),
+          if (rarity == Rarity.epic)
+            BoxShadow(
+              color: AppColors.rarityEpic.withOpacity(0.06),
+              blurRadius: 12,
+              spreadRadius: 1,
+            ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Preview card background
+          Expanded(
+            child: Container(
+              margin: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(16),
+                color: AppColors.bgPrimary.withOpacity(0.5),
+              ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(16),
+                child: Center(
+                  child: _buildItemPreview(name, category, rarityColor),
                 ),
               ),
             ),
-            // Item details
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: Text(
-                name,
-                style: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w800,
-                  color: Colors.white,
-                ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+          ),
+          // Item details
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Text(
+              name,
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w800,
+                color: Colors.white,
+              ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          const SizedBox(height: 4),
+          // Rarity details row
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Text(
+              rarity.name.toUpperCase(),
+              style: TextStyle(
+                fontSize: 9,
+                fontWeight: FontWeight.w800,
+                color: rarityColor,
+                letterSpacing: 0.5,
               ),
             ),
-            const SizedBox(height: 4),
-            // Rarity details row
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: Text(
-                rarity.name.toUpperCase(),
-                style: TextStyle(
-                  fontSize: 9,
-                  fontWeight: FontWeight.w800,
-                  color: rarityColor,
-                  letterSpacing: 0.5,
-                ),
-              ),
-            ),
-            const SizedBox(height: 10),
-            // Price Tag Button row
-            Padding(
-              padding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
+          ),
+          const SizedBox(height: 10),
+          // Action Button row
+          Padding(
+            padding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
+            child: GestureDetector(
+              onTap: () {
+                if (isUnlocked) {
+                  if (!isEquipped) {
+                    ShopService().equipItem(itemName: name, category: category);
+                  }
+                } else {
+                  _showPurchaseDialog(
+                    name: name,
+                    category: category,
+                    price: price,
+                    currency: currency,
+                    rarity: rarity,
+                    desc: desc,
+                    rarityColor: rarityColor,
+                    currencyColor: currencyColor,
+                    currencyIcon: currencyIcon,
+                  );
+                }
+              },
               child: Container(
                 height: 34,
                 width: double.infinity,
                 decoration: BoxDecoration(
-                  gradient: currency == 'coins'
-                      ? const LinearGradient(
-                          colors: [Color(0xFFEAB308), Color(0xFFCA8A04)],
-                        )
-                      : const LinearGradient(
-                          colors: [Color(0xFF0EA5E9), Color(0xFF0284C7)],
-                        ),
+                  gradient: isUnlocked
+                      ? (isEquipped
+                          ? AppGradients.primaryGradient
+                          : LinearGradient(
+                              colors: [Colors.white.withOpacity(0.1), Colors.white.withOpacity(0.05)],
+                            ))
+                      : (currency == 'coins'
+                          ? const LinearGradient(
+                              colors: [Color(0xFFEAB308), Color(0xFFCA8A04)],
+                            )
+                          : const LinearGradient(
+                              colors: [Color(0xFF0EA5E9), Color(0xFF0284C7)],
+                            )),
                   borderRadius: BorderRadius.circular(12),
+                  border: isUnlocked && !isEquipped
+                      ? Border.all(color: Colors.white.withOpacity(0.2))
+                      : null,
                   boxShadow: [
-                    BoxShadow(
-                      color: currencyColor.withOpacity(0.2),
-                      blurRadius: 6,
-                      offset: const Offset(0, 2),
-                    )
+                    if (!isUnlocked)
+                      BoxShadow(
+                        color: currencyColor.withOpacity(0.2),
+                        blurRadius: 6,
+                        offset: const Offset(0, 2),
+                      )
                   ],
                 ),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Icon(
-                      currencyIcon,
-                      color: Colors.white,
-                      size: 13,
-                    ),
-                    const SizedBox(width: 4),
-                    Text(
-                      '$price',
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w900,
+                    if (isUnlocked)
+                      Text(
+                        isEquipped ? 'EQUIPPED' : 'EQUIP',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w900,
+                          color: isEquipped ? Colors.white : Colors.white70,
+                          letterSpacing: 0.5,
+                        ),
+                      )
+                    else ...[
+                      Icon(
+                        currencyIcon,
                         color: Colors.white,
+                        size: 13,
                       ),
-                    ),
+                      const SizedBox(width: 4),
+                      Text(
+                        '$price',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w900,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -676,12 +828,25 @@ class _StoreScreenState extends State<StoreScreen> {
                                   ? null
                                   : () async {
                                       setDialogState(() => innerLoading = true);
-                                      // Simulate buying delay
-                                      await Future.delayed(const Duration(milliseconds: 1200));
-                                      setDialogState(() {
-                                        innerLoading = false;
-                                        innerSuccess = true;
-                                      });
+                                      try {
+                                        await ShopService().purchaseItem(
+                                          itemName: name,
+                                          price: price,
+                                          currency: currency,
+                                        );
+                                        setDialogState(() {
+                                          innerLoading = false;
+                                          innerSuccess = true;
+                                        });
+                                      } catch (e) {
+                                        setDialogState(() => innerLoading = false);
+                                        ScaffoldMessenger.of(context).showSnackBar(
+                                          SnackBar(
+                                            content: Text(e.toString().replaceAll('Exception: ', '')),
+                                            backgroundColor: AppColors.dangerStart,
+                                          ),
+                                        );
+                                      }
                                     },
                               child: Container(
                                 height: 48,
@@ -832,23 +997,230 @@ class _StoreScreenState extends State<StoreScreen> {
       ),
     );
   }
+
+  Widget _buildGemPacksSection(BuildContext context) {
+    final gemPacks = PurchaseService.defaultGemPacks;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(
+              'BOUTIQUE DE GEMMES',
+              style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 1.2,
+                    color: AppColors.cyan,
+                  ),
+            ),
+            if (_isPurchasingGems)
+              const SizedBox(
+                width: 16,
+                height: 16,
+                child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.cyan),
+              ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        Column(
+          children: gemPacks.map((pack) => _buildGemPackCard(context, pack)).toList(),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildGemPackCard(BuildContext context, GemPack pack) {
+    final isWhale = pack.isBestValue;
+    final isPro = pack.badgeText == 'POPULAIRE';
+
+    final Color primaryAccent = isWhale
+        ? AppColors.gold
+        : isPro
+            ? AppColors.cyan
+            : AppColors.accentStart;
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: GestureDetector(
+        onTap: _isPurchasingGems ? null : () => _handleBuyGemPack(pack),
+        child: Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: AppColors.bgSecondary.withOpacity(0.6),
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(
+              color: primaryAccent.withOpacity(isWhale || isPro ? 0.6 : 0.2),
+              width: isWhale ? 2 : 1,
+            ),
+            boxShadow: [
+              if (isWhale)
+                BoxShadow(
+                  color: AppColors.gold.withOpacity(0.12),
+                  blurRadius: 16,
+                  spreadRadius: 1,
+                ),
+            ],
+          ),
+          child: Row(
+            children: [
+              // Gem Icon & Amount Badge
+              Container(
+                width: 56,
+                height: 56,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: isWhale
+                      ? AppGradients.goldGradient
+                      : AppGradients.primaryGradient,
+                  boxShadow: [
+                    BoxShadow(
+                      color: primaryAccent.withOpacity(0.4),
+                      blurRadius: 10,
+                    ),
+                  ],
+                ),
+                child: Center(
+                  child: Icon(
+                    LucideIcons.gem,
+                    color: isWhale ? Colors.black : Colors.white,
+                    size: 26,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 16),
+              // Details
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Text(
+                          pack.title,
+                          style: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w800,
+                            color: Colors.white,
+                          ),
+                        ),
+                        if (pack.badgeText != null) ...[
+                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: primaryAccent.withOpacity(0.2),
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(color: primaryAccent.withOpacity(0.5)),
+                            ),
+                            child: Text(
+                              pack.badgeText!,
+                              style: TextStyle(
+                                fontSize: 9,
+                                fontWeight: FontWeight.w900,
+                                color: primaryAccent,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      '${pack.gemsCount} Gemmes 💎',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.cyan,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      pack.description,
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: AppColors.textSecondary,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 12),
+              // Price Tag Button
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                decoration: BoxDecoration(
+                  gradient: isWhale
+                      ? AppGradients.goldGradient
+                      : isPro
+                          ? AppGradients.primaryGradient
+                          : null,
+                  color: (!isWhale && !isPro) ? AppColors.surface : null,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: primaryAccent.withOpacity(0.5),
+                  ),
+                ),
+                child: Text(
+                  pack.priceLabel,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w900,
+                    color: isWhale ? Colors.black : Colors.white,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _handleBuyGemPack(GemPack pack) async {
+    setState(() => _isPurchasingGems = true);
+    try {
+      await PurchaseService().buyGemPack(pack);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('${pack.gemsCount} Gemmes ajoutées à votre compte ! 💎'),
+            backgroundColor: const Color(0xFF10B981),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Achat annulé ou indisponible: ${e.toString().replaceAll('Exception: ', '')}'),
+            backgroundColor: const Color(0xFFEF4444),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isPurchasingGems = false);
+    }
+  }
 }
 
 class _GridPainter extends CustomPainter {
-  final Color gridColor;
-  _GridPainter(this.gridColor);
+  final Color color;
+  _GridPainter(this.color);
 
   @override
   void paint(Canvas canvas, Size size) {
     final paint = Paint()
-      ..color = gridColor.withOpacity(0.2)
+      ..color = color.withOpacity(0.2)
       ..strokeWidth = 0.5;
 
-    const spacing = 10.0;
-    for (double i = 0; i < size.width; i += spacing) {
+    for (double i = 0; i < size.width; i += 15) {
       canvas.drawLine(Offset(i, 0), Offset(i, size.height), paint);
     }
-    for (double i = 0; i < size.height; i += spacing) {
+    for (double i = 0; i < size.height; i += 15) {
       canvas.drawLine(Offset(0, i), Offset(size.width, i), paint);
     }
   }
@@ -858,21 +1230,26 @@ class _GridPainter extends CustomPainter {
 }
 
 class _CardBackPainter extends CustomPainter {
-  final Color accentColor;
-  _CardBackPainter(this.accentColor);
+  final Color color;
+  _CardBackPainter(this.color);
 
   @override
   void paint(Canvas canvas, Size size) {
     final paint = Paint()
-      ..color = accentColor.withOpacity(0.25)
+      ..color = color.withOpacity(0.4)
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.0;
+      ..strokeWidth = 2;
 
-    // Draw card back geometric lines
-    canvas.drawRect(Rect.fromLTRB(4, 4, size.width - 4, size.height - 4), paint);
-    canvas.drawLine(const Offset(4, 4), Offset(size.width - 4, size.height - 4), paint);
-    canvas.drawLine(Offset(4, size.height - 4), Offset(size.width - 4, 4), paint);
-    canvas.drawCircle(Offset(size.width / 2, size.height / 2), 16, paint);
+    // Draw diamond grid/spade design on back
+    final path = Path()
+      ..moveTo(size.width / 2, 10)
+      ..lineTo(size.width - 10, size.height / 2)
+      ..lineTo(size.width / 2, size.height - 10)
+      ..lineTo(10, size.height / 2)
+      ..close();
+
+    canvas.drawPath(path, paint);
+    canvas.drawCircle(Offset(size.width / 2, size.height / 2), 8, paint..style = PaintingStyle.fill);
   }
 
   @override

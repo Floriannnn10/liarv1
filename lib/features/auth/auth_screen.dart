@@ -379,7 +379,7 @@ class _AuthScreenState extends State<AuthScreen>
                   colors: [Colors.white, Colors.white],
                 ),
                 textColor: const Color(0xFF1F1F1F),
-                onPressed: () {},
+                onPressed: _handleGoogleSignIn,
               ),
             ),
             const SizedBox(width: 12),
@@ -400,13 +400,55 @@ class _AuthScreenState extends State<AuthScreen>
                   colors: [Colors.white, Colors.white],
                 ),
                 textColor: const Color(0xFF1F1F1F),
-                onPressed: () {},
+                onPressed: _handleAppleSignIn,
               ),
             ),
           ],
         ),
       ],
     );
+  }
+
+  Future<void> _handleGoogleSignIn() async {
+    setState(() => _isLoading = true);
+    try {
+      final cred = await AuthService().signInWithGoogle();
+      if (cred != null && mounted) {
+        context.go('/home');
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Google Sign-In: ${e.toString().replaceAll('Exception: ', '')}'),
+            backgroundColor: const Color(0xFFEF4444),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  Future<void> _handleAppleSignIn() async {
+    setState(() => _isLoading = true);
+    try {
+      final cred = await AuthService().signInWithApple();
+      if (cred != null && mounted) {
+        context.go('/home');
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Apple Sign-In: ${e.toString().replaceAll('Exception: ', '')}'),
+            backgroundColor: const Color(0xFFEF4444),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
   }
 
   Widget _buildNebulaBackground() {

@@ -15,6 +15,8 @@ import '../features/settings/settings_screen.dart';
 import '../features/inventory/inventory_screen.dart';
 import '../features/results/results_screen.dart';
 
+import '../services/auth_service.dart';
+
 
 final appRouter = GoRouter(
   initialLocation: '/splash',
@@ -52,6 +54,12 @@ final appRouter = GoRouter(
     ),
     GoRoute(
       path: '/profile',
+      redirect: (context, state) {
+        if (AuthService().isGuest) {
+          return '/auth';
+        }
+        return null;
+      },
       builder: (context, state) => const ProfileScreen(),
     ),
     GoRoute(
@@ -80,7 +88,10 @@ final appRouter = GoRouter(
     ),
     GoRoute(
       path: '/results',
-      builder: (context, state) => const ResultsScreen(),
+      builder: (context, state) {
+        final isVictory = state.uri.queryParameters['victory'] == 'true';
+        return ResultsScreen(isVictory: isVictory);
+      },
     ),
   ],
 );

@@ -4,6 +4,8 @@ import '../../app/theme.dart';
 import '../../services/auth_service.dart';
 
 
+import '../../core/widgets/index.dart';
+
 /// Splash screen with animated LIAR logo, neon glow, and nebula background.
 class SplashScreen extends StatefulWidget {
   const SplashScreen({Key? key}) : super(key: key);
@@ -100,22 +102,14 @@ class _SplashScreenState extends State<SplashScreen>
             ),
           ),
           // Loading spinner
-          Positioned(
+          const Positioned(
             bottom: 48,
             left: 0,
             right: 0,
             child: Center(
-              child: SizedBox(
-                width: 40,
-                height: 40,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  valueColor: AlwaysStoppedAnimation<Color>(
-                    Colors.transparent,
-                  ),
-                  backgroundColor: Colors.transparent,
-                  value: null,
-                ),
+              child: EvilSpadeLoader(
+                size: 40,
+                message: 'Preparing Arena...',
               ),
             ),
           ),

@@ -158,6 +158,35 @@ class FacedownCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    Color borderColor;
+    Color glowColor;
+    Color spadeColor;
+
+    switch (backDesign) {
+      case 'gold':
+        borderColor = const Color(0xFFEAB308);
+        glowColor = const Color(0xFFEAB308);
+        spadeColor = const Color(0xFFFEF08A);
+        break;
+      case 'cyan':
+      case 'blue':
+        borderColor = const Color(0xFF0EA5E9);
+        glowColor = const Color(0xFF0EA5E9);
+        spadeColor = const Color(0xFFBAE6FD);
+        break;
+      case 'green':
+        borderColor = const Color(0xFF22C55E);
+        glowColor = const Color(0xFF22C55E);
+        spadeColor = const Color(0xFFBBF7D0);
+        break;
+      case 'purple':
+      default:
+        borderColor = const Color(0xFF8B5CF6);
+        glowColor = const Color(0xFF8B5CF6);
+        spadeColor = const Color(0xFFD8B4FE);
+        break;
+    }
+
     return GestureDetector(
       onTap: onTap,
       child: AnimatedContainer(
@@ -165,40 +194,91 @@ class FacedownCard extends StatelessWidget {
         width: width,
         height: height,
         decoration: BoxDecoration(
-          color: const Color(0xFF110C24), // Very dark purple
+          color: const Color(0xFF0B071E), // Very dark background
           borderRadius: BorderRadius.circular(10),
           border: Border.all(
             color: isSelected 
                 ? AppColors.accentHighlight 
-                : const Color(0xFF8B5CF6).withOpacity(0.4),
+                : borderColor.withOpacity(0.5),
             width: isSelected ? 2 : 1.2,
           ),
           boxShadow: [
             BoxShadow(
               color: isSelected 
                   ? AppColors.accentHighlight.withOpacity(0.4) 
-                  : const Color(0xFF8B5CF6).withOpacity(0.15),
+                  : glowColor.withOpacity(0.15),
               blurRadius: isSelected ? 12 : 6,
               spreadRadius: isSelected ? 1 : 0,
             ),
           ],
         ),
-        child: Center(
-          child: Text(
-            '♠',
-            style: TextStyle(
-              fontSize: width * 0.45,
-              color: const Color(0xFFD8B4FE), // Glowing light violet spade
-              shadows: [
-                Shadow(
-                  color: const Color(0xFF8B5CF6).withOpacity(0.8),
-                  blurRadius: 8,
-                ),
-              ],
+        padding: const EdgeInsets.all(5),
+        child: Container(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(6),
+            border: Border.all(
+              color: borderColor.withOpacity(0.2),
+              width: 1,
             ),
+          ),
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              // Geometric line pattern
+              Positioned.fill(
+                child: CustomPaint(
+                  painter: _CardBackLinesPainter(borderColor.withOpacity(0.15)),
+                ),
+              ),
+              Text(
+                '♠',
+                style: TextStyle(
+                  fontSize: width * 0.35,
+                  color: spadeColor,
+                  shadows: [
+                    Shadow(
+                      color: glowColor.withOpacity(0.8),
+                      blurRadius: 8,
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
         ),
       ),
     );
   }
+}
+
+class _CardBackLinesPainter extends CustomPainter {
+  final Color color;
+  _CardBackLinesPainter(this.color);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..strokeWidth = 1
+      ..style = PaintingStyle.stroke;
+
+    final path = Path();
+    // Diagonal lines
+    path.moveTo(0, 0);
+    path.lineTo(size.width, size.height);
+    path.moveTo(size.width, 0);
+    path.lineTo(0, size.height);
+
+    // Inner diamond
+    path.moveTo(size.width / 2, 4);
+    path.lineTo(size.width - 4, size.height / 2);
+    path.lineTo(size.width / 2, size.height - 4);
+    path.lineTo(4, size.height / 2);
+    path.close();
+
+    canvas.drawPath(path, paint);
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }

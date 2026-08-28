@@ -75,12 +75,24 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             'PROFILE',
                             style: Theme.of(context).textTheme.headlineSmall,
                           ),
-                          GlassIconButton(
-                            icon: LucideIcons.settings,
-                            size: 40,
-                            onPressed: () {
-                              context.go('/settings');
-                            },
+                          Row(
+                            children: [
+                              GlassIconButton(
+                                icon: LucideIcons.trophy,
+                                size: 40,
+                                onPressed: () {
+                                  context.go('/leaderboard');
+                                },
+                              ),
+                              const SizedBox(width: 8),
+                              GlassIconButton(
+                                icon: LucideIcons.settings,
+                                size: 40,
+                                onPressed: () {
+                                  context.go('/settings');
+                                },
+                              ),
+                            ],
                           ),
                         ],
                       ),

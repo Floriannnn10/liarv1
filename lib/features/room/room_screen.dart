@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -25,6 +26,10 @@ class _RoomScreenState extends State<RoomScreen> {
   bool _isLoading = false;
   bool _showJoinField = false;
 
+  Timer? _countdownTimer;
+  int _countdownSeconds = -1;
+  String? _countdownRoomId;
+
   @override
   void initState() {
     super.initState();
@@ -36,6 +41,7 @@ class _RoomScreenState extends State<RoomScreen> {
   @override
   void dispose() {
     _codeController.dispose();
+    _countdownTimer?.cancel();
     super.dispose();
   }
 
@@ -76,7 +82,6 @@ class _RoomScreenState extends State<RoomScreen> {
     setState(() => _isLoading = true);
     try {
       await GameService().startGame(room.id);
-      if (mounted) context.go('/gameplay?roomId=${room.id}');
     } catch (e) {
       _showError(e.toString());
     } finally {
@@ -85,6 +90,9 @@ class _RoomScreenState extends State<RoomScreen> {
   }
 
   Future<void> _leaveRoom(GameRoom room) async {
+    _countdownTimer?.cancel();
+    _countdownTimer = null;
+    _countdownSeconds = -1;
     await GameService().leaveRoom(room.id, room);
     if (mounted) setState(() => _roomId = null);
   }
@@ -231,7 +239,7 @@ class _RoomScreenState extends State<RoomScreen> {
           .snapshots(),
       builder: (context, snap) {
         if (!snap.hasData) {
-          return const Center(child: CircularProgressIndicator());
+          return const Center(child: EvilSpadeLoader(message: 'Connecting to Lobby...'));
         }
         if (!snap.data!.exists) {
           // Room was deleted
@@ -244,11 +252,31 @@ class _RoomScreenState extends State<RoomScreen> {
         final room = GameRoom.fromMap(_roomId!, snap.data!.data()!);
         final isHost = room.hostId == _myUid;
 
-        // Navigate to gameplay if status changed to 'playing'
+        // Navigate to gameplay if status changed to 'playing' (after a 3-second visual countdown)
         if (room.status == GameStatus.playing) {
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            context.go('/gameplay?roomId=${room.id}');
-          });
+          if (_countdownSeconds == -1 && _countdownTimer == null) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              setState(() {
+                _countdownRoomId = room.id;
+                _countdownSeconds = 3;
+                _countdownTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+                  if (mounted) {
+                    setState(() {
+                      if (_countdownSeconds > 1) {
+                        _countdownSeconds--;
+                      } else {
+                        _countdownTimer?.cancel();
+                        _countdownTimer = null;
+                        context.go('/gameplay?roomId=$_countdownRoomId');
+                      }
+                    });
+                  } else {
+                    timer.cancel();
+                  }
+                });
+              });
+            });
+          }
         }
 
         return Column(
@@ -344,8 +372,72 @@ class _RoomScreenState extends State<RoomScreen> {
               ),
             ),
 
-            // Start button (host only)
-            if (isHost)
+            // Start button / Countdown
+            if (_countdownSeconds > 0)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(24, 12, 24, 32),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'Game starts in',
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                            color: AppColors.textSecondary,
+                            fontWeight: FontWeight.bold,
+                            letterSpacing: 1.2,
+                          ),
+                    ),
+                    const SizedBox(height: 12),
+                    Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        // Rotating progress circle
+                        SizedBox(
+                          width: 72,
+                          height: 72,
+                          child: CircularProgressIndicator(
+                            value: _countdownSeconds / 3.0,
+                            strokeWidth: 3.5,
+                            valueColor: const AlwaysStoppedAnimation<Color>(
+                              AppColors.accentStart,
+                            ),
+                            backgroundColor: AppColors.progressTrack,
+                          ),
+                        ),
+                        // Outer glowing circle
+                        Container(
+                          width: 84,
+                          height: 84,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: AppColors.accentEnd.withOpacity(0.25),
+                              width: 1,
+                            ),
+                            boxShadow: [
+                              BoxShadow(
+                                color: AppColors.accentStart.withOpacity(0.15),
+                                blurRadius: 12,
+                                spreadRadius: 2,
+                              ),
+                            ],
+                          ),
+                        ),
+                        // Count text
+                        Text(
+                          '$_countdownSeconds',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 32,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              )
+            else if (isHost)
               Padding(
                 padding: const EdgeInsets.fromLTRB(24, 12, 24, 32),
                 child: SizedBox(

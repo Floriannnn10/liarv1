@@ -159,10 +159,13 @@ class GameRoom {
   final int currentTurnIndex;
   final CardRank currentRank;
   final int pileCount;
+  final List<String> pileCards;
   final LastPlay? lastPlay;
   final String? winnerId;
   final String? message;
   final int consecutivePasses;
+  final bool isComputerRoom;
+  final Map<String, dynamic>? lastChallengeResult;
 
   const GameRoom({
     required this.id,
@@ -173,10 +176,13 @@ class GameRoom {
     required this.currentTurnIndex,
     required this.currentRank,
     required this.pileCount,
+    this.pileCards = const [],
     this.lastPlay,
     this.winnerId,
     this.message,
     this.consecutivePasses = 0,
+    this.isComputerRoom = false,
+    this.lastChallengeResult,
   });
 
   String get currentTurnUid =>
@@ -216,10 +222,13 @@ class GameRoom {
       currentRank:
           CardRank.values[(map['currentRank'] as num?)?.toInt() ?? 0],
       pileCount: (map['pileCount'] as num?)?.toInt() ?? 0,
+      pileCards: List<String>.from(map['pileCards'] ?? []),
       lastPlay: lastPlay,
       winnerId: map['winnerId'] as String?,
       message: map['message'] as String?,
       consecutivePasses: (map['consecutivePasses'] as num?)?.toInt() ?? 0,
+      isComputerRoom: map['isComputerRoom'] as bool? ?? false,
+      lastChallengeResult: map['lastChallengeResult'] as Map<String, dynamic>?,
     );
   }
 }

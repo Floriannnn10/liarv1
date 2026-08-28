@@ -1,11 +1,12 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:image_picker/image_picker.dart';
 import '../../app/theme.dart';
 import '../../services/auth_service.dart';
-import '../../core/widgets/primary_button.dart';
-import '../../core/widgets/glass_card.dart';
+import '../widgets/index.dart';
 
-/// A premium, beautiful glassmorphism dialog to edit the user's username and select a gaming avatar emoji.
+/// A premium, beautiful glassmorphism dialog to edit the user's username and select a gaming avatar emoji or custom photo.
 void showEditProfileDialog({
   required BuildContext context,
   required String currentUsername,
@@ -30,9 +31,7 @@ void showEditProfileDialog({
     '🎮', // Gamepad
   ];
 
-  String selectedAvatar = avatars.contains(currentAvatar)
-      ? currentAvatar
-      : avatars.first;
+  String selectedAvatar = currentAvatar.isNotEmpty ? currentAvatar : avatars.first;
 
   showDialog(
     context: context,
@@ -84,26 +83,78 @@ void showEditProfileDialog({
                     ),
                     const SizedBox(height: 24),
 
-                    // Avatar Preview
+                    // Avatar Preview with Edit Overlay
                     Center(
-                      child: Container(
-                        width: 90,
-                        height: 90,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          gradient: AppGradients.primaryGradient,
-                          boxShadow: [
-                            BoxShadow(
-                              color: AppColors.accentEnd.withOpacity(0.4),
-                              blurRadius: 16,
+                      child: Stack(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.all(4),
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: AppColors.accentStart,
+                                width: 2,
+                              ),
                             ),
-                          ],
-                        ),
-                        child: Center(
-                          child: Text(
-                            selectedAvatar,
-                            style: const TextStyle(fontSize: 48),
+                            child: PlayerAvatar(
+                              avatarUrl: selectedAvatar,
+                              username: nameController.text.trim(),
+                              size: 96,
+                              fontSize: 36,
+                            ),
                           ),
+                          Positioned(
+                            bottom: 2,
+                            right: 2,
+                            child: GestureDetector(
+                              onTap: () async {
+                                try {
+                                  final picker = ImagePicker();
+                                  final XFile? image = await picker.pickImage(
+                                    source: ImageSource.gallery,
+                                    maxWidth: 150,
+                                    maxHeight: 150,
+                                    imageQuality: 70,
+                                  );
+                                  if (image != null) {
+                                    final bytes = await image.readAsBytes();
+                                    final base64Image = base64Encode(bytes);
+                                    setState(() {
+                                      selectedAvatar = 'data:image/jpeg;base64,$base64Image';
+                                    });
+                                  }
+                                } catch (e) {
+                                  // ignore
+                                }
+                              },
+                              child: Container(
+                                padding: const EdgeInsets.all(8),
+                                decoration: const BoxDecoration(
+                                  color: AppColors.accentStart,
+                                  shape: BoxShape.circle,
+                                ),
+                                child: const Icon(
+                                  LucideIcons.edit2,
+                                  color: Colors.white,
+                                  size: 16,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+
+                    // Warning Disclaimer
+                    const Center(
+                      child: Text(
+                        '* Pornographic or inappropriate photos are strictly prohibited.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: Color(0xFFEF4444),
+                          fontSize: 10,
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
                     ),
@@ -142,7 +193,7 @@ void showEditProfileDialog({
 
                     // Avatar Grid Label
                     Text(
-                      'SELECT AVATAR',
+                      'SELECT PRESET AVATAR',
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(
                             color: AppColors.textSecondary,
                             fontWeight: FontWeight.w700,
@@ -203,8 +254,7 @@ void showEditProfileDialog({
                               side: BorderSide(color: AppColors.glassBorder),
                               padding: const EdgeInsets.symmetric(vertical: 14),
                               shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(12),
-                              ),
+                                  borderRadius: BorderRadius.circular(12)),
                             ),
                             onPressed: () => Navigator.of(context).pop(),
                             child: Text(
